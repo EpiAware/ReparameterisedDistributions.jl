@@ -13,11 +13,13 @@ concurrency:
 
 jobs:
   pre-commit:
-    uses: EpiAware/.github/.github/workflows/format-check.yml@8c1e09003b9cf0d2eb3cbec7aa726855bb365ac5
-    # Pin the CI formatter to the same version as the local pre-commit hook and
-    # the isolated formatter env (single source: `2.10.1`).
-    # Without this the shared workflow installs its own default and reformats
-    # code the pinned local formatter left intact, failing the check (#114).
+    uses: EpiAware/.github/.github/workflows/runic-check.yml@71983c1c783b3e7195a64ba2c34a6bb4c686c07f
     with:
-      juliaformatter_version: '2.10.1'
-    secrets: inherit  # pragma: allowlist secret
+      # `runic-check.yml` does not install Runic itself: pre-commit's native
+      # `language: julia` builds the hook's own env from the
+      # `.pre-commit-config.yaml` `additional_dependencies` spec. Instead it
+      # greps this repo's `.pre-commit-config.yaml` for the literal string
+      # `Runic@<runic_version>` and fails if absent, so this input and that
+      # spec must agree. Both come from one source in the kit, and the value
+      # is a floor, not an exact pin.
+      runic_version: '1.10'

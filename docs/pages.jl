@@ -22,19 +22,21 @@ pages = [
         "Overview" => "getting-started/index.md",
         "Tutorials" => [
             "Priors on moments" => "getting-started/tutorials/priors-on-moments.md",
-            "Automatic differentiation backends" => "getting-started/tutorials/ad-backends.md"
-        ]
+        ],
     ],
     # Developer-facing pages: the extension contract a new parameterisation
     # is registered against, and how a registration is tested — here or from
     # another package.
     "Developer" => [
-        "Adding a reparameterisation" => "developer/adding-a-reparameterisation.md"
+        "Adding a reparameterisation" => "developer/adding-a-reparameterisation.md",
     ],
     "API reference" => [
         "Public API" => "lib/public.md",
-        "Internal API" => "lib/internals.md"
+        "Internal API" => "lib/internals.md",
     ],
-    "Benchmarks" => "benchmarks.md",
-    "Release notes" => "release-notes.md"
+    "Benchmarks" => [
+        "Performance over time" => "benchmarks/over-time.md",
+        "AD comparison" => "benchmarks/ad-comparison.md",
+    ],
+    "Release notes" => "release-notes.md",
 ]

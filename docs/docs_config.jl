@@ -20,7 +20,6 @@ const LIGHT_TUTORIALS = String[]
 # this registration is package-owned.
 const HEAVY_TUTORIALS = String[
     "priors-on-moments.jl",
-    "ad-backends.jl"
 ]
 
 # Where the tutorial `.jl` sources and rendered `.md` pages live, relative to
@@ -33,7 +32,14 @@ const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
 # resolve in a fast build.
 const TUTORIAL_STUBS = Pair{String, String}[
     "priors-on-moments.md" => "# [Priors on moments](@id priors-on-moments)",
-    "ad-backends.md" => "# [Automatic differentiation backends](@id ad-backends)"
+]
+
+const HEAVY_BENCHMARKS = String[
+    "ad-comparison.jl",
+]
+
+const BENCHMARK_STUBS = Pair{String, String}[
+    "ad-comparison.md" => "# [AD backend comparison](@id ad-comparison)\n\n## [Choosing a backend](@id ad-backends)",
 ]
 
 # Heavy tutorials that always render from their `TUTORIAL_STUBS` heading and
@@ -62,7 +68,7 @@ const FORCE_STUB_TUTORIALS = String[]
 # Drop this second ignore once the adoption has landed on `main`.
 const LINKCHECK_IGNORE = [
     r"^https://reparameteriseddistributions\.epiaware\.org",
-    r"^https://github\.com/EpiAware/ReparameterisedDistributions\.jl/blob/main/CITATION\.cff"
+    r"^https://github\.com/EpiAware/ReparameterisedDistributions\.jl/blob/main/CITATION\.cff",
 ]
 
 # README -> index.md link rewrites: `from => to` pairs applied line by line,

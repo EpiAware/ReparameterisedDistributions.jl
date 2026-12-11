@@ -9,27 +9,27 @@
 # every backend the kit knows about; add/trim backends and categories to
 # match the package afterwards (this file is write-once).
 
-@testitem "ForwardDiff gradients (marginal)" tags=[:ad, :forwarddiff] setup=[ADHelpers] begin
+@testitem "ForwardDiff gradients (marginal)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
     test_working_backend("ForwardDiff")
 end
 
-@testitem "ReverseDiff (tape) gradients (marginal)" tags=[:ad, :reversediff] setup=[ADHelpers] begin
+@testitem "ReverseDiff (tape) gradients (marginal)" tags = [:ad, :reversediff] setup = [ADHelpers] begin
     test_working_backend("ReverseDiff (tape)")
 end
 
-@testitem "Enzyme forward gradients (marginal)" tags=[:ad, :enzyme, :enzyme_forward] setup=[ADHelpers] begin
+@testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers] begin
     test_working_backend("Enzyme forward")
 end
 
-@testitem "Enzyme reverse gradients (marginal)" tags=[:ad, :enzyme, :enzyme_reverse] setup=[ADHelpers] begin
+@testitem "Enzyme reverse gradients (marginal)" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers] begin
     test_working_backend("Enzyme reverse")
 end
 
-@testitem "Mooncake reverse gradients (marginal)" tags=[:ad, :mooncake, :mooncake_reverse] setup=[ADHelpers] begin
+@testitem "Mooncake reverse gradients (marginal)" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers] begin
     test_working_backend("Mooncake reverse")
 end
 
-@testitem "Mooncake forward gradients (marginal)" tags=[:ad, :mooncake, :mooncake_forward] setup=[ADHelpers] begin
+@testitem "Mooncake forward gradients (marginal)" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers] begin
     test_working_backend("Mooncake forward")
 end
 
@@ -38,13 +38,11 @@ end
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
-# Regression marker for a known SECOND-ORDER limitation of the
-# `EnzymeRules.inactive` shield on `_solve_moment_equation`
-# (`ReparameterisedDistributionsEnzymeExt`): it is a first-order-only
-# rule, and a Hessian through the Weibull numeric path throws a
-# catchable Enzyme codegen `AssertionError` on both modes. Covers BOTH
-# Enzyme modes in one item (rather than splitting per-tag) so either
-# per-backend CI job (`enzyme_forward`/`enzyme_reverse`) still runs it.
+# Regression check for second-order differentiation through the Weibull numeric
+# path under `EnzymeRules.inactive` (`ReparameterisedDistributionsEnzymeExt`).
+# Forward-over-forward Enzyme now computes the exact Hessian; reverse-mode
+# Enzyme still hits an upstream `EnzymeInternalError`. Covers both modes in one
+# item so either per-backend CI job (`enzyme_forward`/`enzyme_reverse`) runs it.
 #
 # Deliberately NOT testing the Mooncake side here or anywhere else in
 # this package: `SecondOrder(AutoForwardDiff(), AutoMooncake())` over
@@ -55,13 +53,14 @@ end
 # cannot catch a process abort, so exercising that combination here
 # would take down this CI job with no diagnostic. It is documented,
 # never executed.
-@testitem "Weibull(mean, sd) Hessian is broken under Enzyme (documented)" tags=[
-    :ad, :enzyme, :enzyme_forward, :enzyme_reverse] setup=[ADHelpers] begin
+@testitem "Weibull(mean, sd) Hessian under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
     f(θ) = ADFixtures._weibull_meansd_loglik(θ, ADFixtures._OBS)
-    θ=[8.0, 3.0]
-    for mode in (Enzyme.Forward, Enzyme.Reverse)
-        backend=ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(mode))
-        @test_broken DifferentiationInterface.hessian(f, backend, θ) isa
-                     AbstractMatrix
-    end
+    θ = [8.0, 3.0]
+    H_ref = DifferentiationInterface.hessian(f, ADTypes.AutoForwardDiff(), θ)
+    fwd = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
+    @test DifferentiationInterface.hessian(f, fwd, θ) ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
+    rev = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+    @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
 end

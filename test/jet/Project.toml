@@ -7,5 +7,5 @@ ReparameterisedDistributions = "7cd6e41d-e337-45a7-b8fc-acb99a44bf42"
 ReparameterisedDistributions = {path = "../.."}
 
 [compat]
-EpiAwarePackageTools = "0.3, 0.4"
-JET = "0.11"
+EpiAwarePackageTools = "0.5"
+JET = "0.11, 0.12, 0.13"
