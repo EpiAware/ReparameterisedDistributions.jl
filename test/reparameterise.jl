@@ -337,3 +337,126 @@ end
     @inferred logpdf(d, 7.5)
     @inferred mean(d)
 end
+
+@testitem "cdf/logcdf/ccdf/logccdf guard invalid moments without throwing or NaN partials" begin
+    using Distributions, ForwardDiff
+
+    finite_invalid = reparameterise(
+        LogNormal; mean = -1.0, sd = -0.1, check_args = false
+    )
+    inf_invalid = reparameterise(
+        LogNormal; mean = Inf, sd = 2.0, check_args = false
+    )
+    f32_invalid = reparameterise(
+        LogNormal; mean = -1.0f0, sd = 2.0f0, check_args = false
+    )
+
+    for (d, T) in (
+            (finite_invalid, Float64),
+            (inf_invalid, Float64),
+            (f32_invalid, Float32),
+        )
+        x = T(5.0)
+        @test cdf(d, x) === zero(T)
+        @test ccdf(d, x) === zero(T)
+        @test logcdf(d, x) === T(-Inf)
+        @test logccdf(d, x) === T(-Inf)
+    end
+
+    cens_finite = censored(finite_invalid, 50.0, Inf)
+    cens_inf = censored(inf_invalid, 50.0, Inf)
+    for cd in (cens_finite, cens_inf), x in (25.0, 50.0, 100.0)
+        @test logpdf(cd, x) === -Inf
+    end
+
+    for θ in ([-1.0, 2.0], [Inf, 2.0])
+        g_cdf = ForwardDiff.gradient(
+            p -> cdf(
+                reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                5.0
+            ),
+            θ
+        )
+        g_logcdf = ForwardDiff.gradient(
+            p -> logcdf(
+                reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                5.0
+            ),
+            θ
+        )
+        g_cens = ForwardDiff.gradient(
+            p -> logpdf(
+                censored(
+                    reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                    5.0, Inf
+                ),
+                5.0
+            ),
+            θ
+        )
+        @test g_cdf == [0.0, 0.0]
+        @test g_logcdf == [0.0, 0.0]
+        @test g_cens == [0.0, 0.0]
+    end
+end
+
+@testitem "Gamma and Beta cdf/ccdf/censored logpdf differentiate under ForwardDiff" begin
+    using Distributions, ForwardDiff
+
+    g_gamma = ForwardDiff.gradient(
+        p -> cdf(reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false), 5.0),
+        [8.0, 3.0]
+    )
+    @test all(isfinite, g_gamma)
+    @test all(!=(0), g_gamma)
+
+    g_cens = ForwardDiff.gradient(
+        p -> sum(
+            x -> logpdf(
+                censored(
+                    reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false),
+                    5.0, 11.0
+                ),
+                x
+            ),
+            [4.2, 7.1, 12.4]
+        ),
+        [8.0, 3.0]
+    )
+    @test all(isfinite, g_cens)
+    @test all(!=(0), g_cens)
+
+    g_beta = ForwardDiff.gradient(
+        p -> logccdf(reparameterise(Beta; mean = p[1], sd = p[2], check_args = false), 0.35),
+        [0.3, 0.1]
+    )
+    @test all(isfinite, g_beta)
+    @test all(!=(0), g_beta)
+end
+
+@testitem "EpiAwareADTools.primal_distribution strips AD wrappers cleanly" begin
+    using Distributions, ForwardDiff
+    const primal_dist = ReparameterisedDistributions.primal_distribution
+
+    d_dual = reparameterise(
+        Gamma;
+        sd = ForwardDiff.Dual(3.0, 0.0, 1.0),
+        mean = ForwardDiff.Dual(8.0, 1.0, 0.0)
+    )
+    d_plain = primal_dist(d_dual)
+    @test d_plain == reparameterise(Gamma; mean = 8.0, sd = 3.0)
+    @test params(d_plain) === (8.0, 3.0)
+
+    nested_mean = ForwardDiff.Dual(ForwardDiff.Dual(8.0, 1.0), ForwardDiff.Dual(0.0, 0.0))
+    nested_sd = ForwardDiff.Dual(ForwardDiff.Dual(3.0, 0.0), ForwardDiff.Dual(1.0, 0.0))
+    @test primal_dist(reparameterise(Gamma; mean = nested_mean, sd = nested_sd)) === d_plain
+
+    d_f32 = reparameterise(LogNormal; mean = 8.0f0, sd = 2.0f0)
+    @test primal_dist(d_f32) === d_f32
+
+    d_invalid = reparameterise(
+        LogNormal; mean = ForwardDiff.Dual(-1.0, 1.0),
+        sd = ForwardDiff.Dual(2.0, 0.0), check_args = false
+    )
+    @test params(primal_dist(d_invalid)) === (-1.0, 2.0)
+end

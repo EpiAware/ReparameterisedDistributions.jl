@@ -31,10 +31,9 @@
 # costs nothing in correctness or in which types survive to the returned
 # distribution.
 #
-# The identity default keeps a plain `Float64`/`Float32` solve unchanged.
-# `ReparameterisedDistributionsForwardDiffExt` adds the `Dual`-stripping
-# method, recursing so a higher-order tag chain still reduces to a scalar.
-_primal(x::Real) = x
+# Stripping AD wrapper types runs via `EpiAwareADTools.primal`, keeping both
+# plain `Float64`/`Float32` solves unchanged and nested `Dual`/tracked values
+# reduced to a primal scalar before entering `Roots.A42`.
 
 @doc raw"
 
@@ -97,7 +96,7 @@ function solve_moment(
         ::Type{D}, ::Val{names}, residual::R, deriv::G,
         bracket::B, vals
     ) where {D, names, R, G, B}
-    pvals = map(_primal, vals)
+    pvals = map(primal, vals)
     lo, hi = bracket(pvals)
     f = s -> residual(s, pvals)
     _check_bracket(D, Val(names), vals, f(lo), f(hi))

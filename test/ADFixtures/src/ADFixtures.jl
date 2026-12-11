@@ -17,8 +17,9 @@ module ADFixtures
     using DifferentiationInterface: DifferentiationInterface, Constant
     import DifferentiationInterfaceTest as DIT
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
-    using Distributions: Beta, Exponential, Gamma, InverseGaussian, LogNormal,
-        NegativeBinomial, SkewNormal, Weibull, logpdf, cdf
+    using Distributions: Beta, Exponential, Frechet, Gamma, InverseGaussian,
+        LogNormal, NegativeBinomial, SkewNormal, Weibull, censored, logpdf, cdf,
+        mean
     using ReparameterisedDistributions: reparameterise
 
     export scenarios, backends, broken_scenario_names,
@@ -149,6 +150,28 @@ module ADFixtures
         return sum(x -> logpdf(d, x), obs)
     end
 
+    function _gamma_meansd_cdf(θ, obs)
+        d = reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false)
+        return sum(x -> cdf(d, x), obs)
+    end
+
+    function _beta_meansd_cdf(θ, props)
+        d = reparameterise(Beta; mean = θ[1], sd = θ[2], check_args = false)
+        return sum(x -> cdf(d, x), props)
+    end
+
+    function _gamma_censored_loglik(θ, obs)
+        d = censored(
+            reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false),
+            5.0, 11.0
+        )
+        return sum(x -> logpdf(d, x), obs)
+    end
+
+    function _frechet_mean(θ, scale)
+        return mean(Frechet(θ[1], scale))
+    end
+
     """
         scenarios(; with_reference = false, category = :marginal)
 
@@ -221,6 +244,16 @@ module ADFixtures
                 "Gamma(mean, sd) loglik at invalid moments", _gamma_meansd_loglik,
                 [-8.0, 3.0], reals,
             ),
+            ("Gamma(mean, sd) cdf", _gamma_meansd_cdf, [8.0, 3.0], reals),
+            ("Beta(mean, sd) cdf", _beta_meansd_cdf, [0.3, 0.1], props),
+            (
+                "censored(Gamma(mean, sd)) loglik", _gamma_censored_loglik,
+                [8.0, 3.0], reals,
+            ),
+            (
+                "Distributions.Frechet mean (gamma rule)", _frechet_mean,
+                [4.5], (Constant(1.0),),
+            ),
         )
 
         for (name, f, θ, contexts) in cases
@@ -276,7 +309,7 @@ module ADFixtures
     # `ReparameterisedDistributionsRootsExt`) rather than exact algebra.
     # ForwardDiff and ReverseDiff were always unaffected (the
     # implicit-function-theorem correction supplies the derivative regardless of
-    # how the root itself was found — see `_primal` in src/numeric.jl); Enzyme
+    # how the root itself was found — see `EpiAwareADTools.primal` in src/numeric.jl); Enzyme
     # and Mooncake used to trace INTO Roots' own internals when building a
     # derivative rule for the solve and fail there
     # (`Enzyme.Compiler.IllegalTypeAnalysisException` for both Enzyme variants,
@@ -284,7 +317,7 @@ module ADFixtures
     # during AD" — for both Mooncake variants). `ReparameterisedDistributionsEnzymeExt`
     # and `ReparameterisedDistributionsMooncakeExt` now give
     # `_solve_moment_equation` the same `EnzymeRules.inactive` /
-    # `Mooncake.@zero_derivative` treatment `_primal` already gets, so the IFT
+    # `Mooncake.@zero_derivative` treatment `primal` already gets, so the IFT
     # correction supplies the derivative on all six backends; verified against
     # the ForwardDiff reference at several (mean, sd) points including the CV
     # window's edge, on both arm64 and linux/amd64.

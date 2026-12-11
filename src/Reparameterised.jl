@@ -63,10 +63,12 @@ keywords are everywhere else.
 - `dist_or_type`: the native family to wrap, as a type or an instance.
 - `check_args`: whether to reject invalid parameters at construction. Left on by
   default. A sampler exploring an unconstrained parameter turns it off: an
-  invalid proposal then gives `logpdf == -Inf` (and `pdf == 0`) rather than an
-  exception raised in the middle of a gradient. Every other method still
-  converts, so an invalid distribution has no mean, no quantile and no draw, and
-  asking for one raises.
+  invalid proposal then gives `-Inf` for `logpdf`, `logcdf`, `logccdf`, and
+  `loglikelihood`, and `0` for `pdf`, `cdf`, and `ccdf`, rather than an
+  exception raised in the middle of a gradient. Moments and summary methods
+  (`mean`, `var`, `quantile`, `rand`, `mode`, and companions) still convert
+  through `native`, so an invalid distribution has no moments, quantile, or
+  draw, and asking for one raises.
 - `alt_params`: the alternative parameters, as keywords.
 
 !!! note
@@ -440,14 +442,19 @@ function _restype(d::Reparameterised, x::Real)
     return promote_type(eltype(d.vals), typeof(float(x)))
 end
 
-# The density methods (and `loglikelihood`, below) are the sampler's hot
-# path, and the only ones that guard: an invalid point yields `-Inf` (a zero
-# density) rather than an error raised mid-gradient, which is the whole point
-# of `check_args = false`. Every other method converts through `native`, so
-# an invalid distribution has no mean, no quantile and no draw — asking for
-# one raises, which is the honest answer. These check `valid_moments` and
-# call `to_native` directly rather than `native`, so an invalid point never
-# routes through a throw.
+# The density and distribution-function methods (and `loglikelihood`, below)
+# are the sampler's hot path, and the ones that guard: an invalid point yields
+# `-Inf` (`logpdf`, `logcdf`, `logccdf`, `loglikelihood`) or `0` (`pdf`, `cdf`,
+# `ccdf`) in the promoted element type rather than raising mid-gradient or
+# constructing a native distribution from non-finite parameters (which would
+# produce `NaN` partials under AD). Moments and summary methods (`mean`, `var`,
+# `quantile`, `rand`, `mode`, and companions) still convert through `native`, so
+# an invalid distribution raises there, which is the honest answer.
+#
+# Valid calls delegate `pdf`, `cdf`, `logcdf`, `ccdf`, and `logccdf` through
+# `EpiAwareADTools`'s `*_ad_safe` hooks so families whose native evaluation
+# breaks AD (such as `Gamma`/`Beta`/`LogNormal`/`Weibull` CDFs or `Beta`/`LogNormal`
+# PDFs) compose cleanly inside censored or convolved likelihoods.
 #
 # `valid_moments` is checked and branched on BEFORE `to_native` runs, never
 # after: `nd` below is always a concretely-typed `D`, never bound as
@@ -463,13 +470,34 @@ end
 function pdf(d::Reparameterised{D, names}, x::Real) where {D, names}
     valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
     nd = to_native(D, Val(names), d.vals)
-    return pdf(nd, x)
+    return pdf_ad_safe(nd, x)
 end
 
-cdf(d::Reparameterised, x::Real) = cdf(native(d), x)
-logcdf(d::Reparameterised, x::Real) = logcdf(native(d), x)
-ccdf(d::Reparameterised, x::Real) = ccdf(native(d), x)
-logccdf(d::Reparameterised, x::Real) = logccdf(native(d), x)
+function cdf(d::Reparameterised{D, names}, x::Real) where {D, names}
+    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
+    nd = to_native(D, Val(names), d.vals)
+    return cdf_ad_safe(nd, x)
+end
+
+function logcdf(d::Reparameterised{D, names}, x::Real) where {D, names}
+    valid_moments(D, Val(names), d.vals)::Bool ||
+        return convert(_restype(d, x), -Inf)
+    nd = to_native(D, Val(names), d.vals)
+    return logcdf_ad_safe(nd, x)
+end
+
+function ccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
+    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
+    nd = to_native(D, Val(names), d.vals)
+    return ccdf_ad_safe(nd, x)
+end
+
+function logccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
+    valid_moments(D, Val(names), d.vals)::Bool ||
+        return convert(_restype(d, x), -Inf)
+    nd = to_native(D, Val(names), d.vals)
+    return logccdf_ad_safe(nd, x)
+end
 quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
 
 mean(d::Reparameterised) = mean(native(d))
@@ -488,6 +516,14 @@ cf(d::Reparameterised, t::Real) = cf(native(d), t)
 
 sampler(d::Reparameterised) = sampler(native(d))
 Base.rand(rng::AbstractRNG, d::Reparameterised) = rand(rng, native(d))
+
+# `typeof(d)(params(d)...)` cannot rebuild `Reparameterised` because the family
+# and parameter names live in type parameters, so extend `primal_distribution`
+# to strip AD wrappers via `_build` while keeping canonical order and invalid
+# `check_args = false` proposals intact.
+function primal_distribution(d::Reparameterised{D, names}) where {D, names}
+    return _build(D, Val(names), map(primal, d.vals); check_args = false)
+end
 
 # Distributions.jl's generic `loglikelihood` sums scalar `logpdf` calls, so
 # without this a wrapper re-converts to its native distribution once per
