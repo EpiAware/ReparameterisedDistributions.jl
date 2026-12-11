@@ -44,13 +44,15 @@ const QA_CONFIG = (
     #      expect_phantoms = false,    # true if a third party adds phantoms
     #      broken = false)             # true to quarantine a known ambiguity
     extensions = (
-        (; name = :ReparameterisedDistributionsRootsExt,
+        (;
+            name = :ReparameterisedDistributionsRootsExt,
             triggers = ("Roots",),
-            prefixes = ("ReparameterisedDistributions", "Roots")),
-        (; name = :ReparameterisedDistributionsForwardDiffExt,
-            triggers = ("ForwardDiff",),
-            prefixes = ("ReparameterisedDistributions", "ForwardDiff")),
-        (; name = :ReparameterisedDistributionsTestExt,
+            prefixes = ("ReparameterisedDistributions", "Roots"),
+        ),
+        (;
+            name = :ReparameterisedDistributionsTestExt,
             triggers = ("Test",),
-            prefixes = ("ReparameterisedDistributions", "Test")))
+            prefixes = ("ReparameterisedDistributions", "Test"),
+        ),
+    ),
 )

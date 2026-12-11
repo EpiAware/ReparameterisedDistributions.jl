@@ -19,4 +19,4 @@ ADFixtures = {path = "../ADFixtures"}
 ReparameterisedDistributions = {path = "../.."}
 
 [compat]
-EpiAwarePackageTools = "0.3, 0.4"
+EpiAwarePackageTools = "0.5.3"

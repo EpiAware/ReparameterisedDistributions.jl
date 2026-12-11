@@ -1,0 +1,43 @@
+name: Scientific improvement
+description: Suggest a way to improve an existing model, method, or tool
+labels: [enhancement]
+body:
+  - type: textarea
+    id: improvement
+    attributes:
+      label: Describe the improvement that needs to be made
+      description: Written by you or with AI help and edited by you. For example, update a parameter estimate, tweak the prior, or modify the model.
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: Provide links to references for methods or data sources
+  - type: textarea
+    id: outputs
+    attributes:
+      label: Describe the changes expected to the model's outputs
+  - type: textarea
+    id: tests
+    attributes:
+      label: Suggest new tests that will need to be implemented
+  - type: dropdown
+    id: authorship
+    attributes:
+      label: How was this issue written?
+      description: A person must read and understand an issue before posting it, and is responsible for it.
+      options:
+        - By me, without AI tools
+        - By me, with AI support (I have read and understood it)
+    validations:
+      required: true
+  - type: textarea
+    id: ai-detail
+    attributes:
+      label: AI-supported detail (tools and models used, logs, analysis)
+      description: Optional. Name the AI tools and models you used and what they did. Put AI-supported logs or analysis here, not in the fields above. This renders inside a collapsed dropdown, so keep the opening `<details>` and closing `</details>` lines.
+      value: |
+        <details><summary>AI-supported detail</summary>
+
+
+        </details>

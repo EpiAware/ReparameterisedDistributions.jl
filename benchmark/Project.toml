@@ -8,4 +8,4 @@ ReparameterisedDistributions = {path = ".."}
 
 [compat]
 BenchmarkTools = "1"
-EpiAwarePackageTools = "0.3"
+EpiAwarePackageTools = "0.5.3"

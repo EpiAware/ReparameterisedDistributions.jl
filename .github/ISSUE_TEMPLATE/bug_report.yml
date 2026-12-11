@@ -1,0 +1,59 @@
+name: Bug report
+description: Report something that is not working as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: bug
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what the bug is, written by you or with AI help and edited by you.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: To reproduce
+      description: A minimal example that reproduces the behaviour.
+      render: julia
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: A clear and concise description of what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - Package and version:
+        - Julia version (`versioninfo()`):
+        - OS:
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Any other context about the problem, including the full error and stack trace if there is one.
+  - type: dropdown
+    id: authorship
+    attributes:
+      label: How was this issue written?
+      description: A person must read and understand an issue before posting it, and is responsible for it.
+      options:
+        - By me, without AI tools
+        - By me, with AI support (I have read and understood it)
+    validations:
+      required: true
+  - type: textarea
+    id: ai-detail
+    attributes:
+      label: AI-supported detail (tools and models used, logs, analysis)
+      description: Optional. Name the AI tools and models you used and what they did. Put AI-supported logs or analysis here, not in the fields above. This renders inside a collapsed dropdown, so keep the opening `<details>` and closing `</details>` lines.
+      value: |
+        <details><summary>AI-supported detail</summary>
+
+
+        </details>
