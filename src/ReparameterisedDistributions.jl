@@ -22,11 +22,13 @@ scales a registered moment while holding the others fixed, routing through the
 same closed form.
 
 # Examples
-```@example
-using ReparameterisedDistributions, Distributions
+```jldoctest
+julia> using ReparameterisedDistributions, Distributions
 
-d = reparameterise(LogNormal; mean = 8.0, sd = 2.0)
-(params(d), mean(d), std(d))
+julia> d = reparameterise(LogNormal; mean = 8.0, sd = 2.0);
+
+julia> (params(d), round(mean(d); digits = 4), round(std(d); digits = 4))
+((8.0, 2.0), 8.0, 2.0)
 ```
 """
 module ReparameterisedDistributions
@@ -35,20 +37,26 @@ using Random: AbstractRNG
 # Docstring-template machinery used by src/docstrings.jl (imports are
 # centralised here per the kit's import-centralisation gate).
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
-                           TYPEDFIELDS, TYPEDSIGNATURES
+    TYPEDFIELDS, TYPEDSIGNATURES
 # The Weibull numeric conversion's own mathematics (src/families.jl):
 # already in this package's dependency closure through Distributions, so
 # this costs no new install and no new transitive package.
 using SpecialFunctions: digamma, loggamma
 
+# AD-safe density/CDF hooks and backend-aware primal unwrapping (which also
+# ensures EpiAwareADTools' Enzyme extension is loaded alongside this package).
+import EpiAwareADTools: primal_distribution
+using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, ccdf_ad_safe,
+    logccdf_ad_safe, pdf_ad_safe, primal
+
 # Functions we extend for the wrapper.
 import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
-                      logccdf, quantile, mean, var, sampler, mode, modes,
-                      skewness, kurtosis, entropy, mgf, cf, loglikelihood
+    logccdf, quantile, mean, var, sampler, mode, modes,
+    skewness, kurtosis, entropy, mgf, cf, loglikelihood
 # Types and constructors we use without extending.
 using Distributions: Distributions, Distribution, Beta, Exponential, Gamma,
-                     InverseGaussian, LogNormal, NegativeBinomial, SkewNormal,
-                     Univariate, VariateForm, ValueSupport, Weibull
+    InverseGaussian, LogNormal, NegativeBinomial, SkewNormal,
+    Univariate, VariateForm, ValueSupport, Weibull
 
 # Register the standard EpiAware docstring conventions before any docstrings
 # are defined (see src/docstrings.jl).
