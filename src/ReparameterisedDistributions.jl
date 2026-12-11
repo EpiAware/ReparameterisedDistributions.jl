@@ -43,6 +43,12 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
 # this costs no new install and no new transitive package.
 using SpecialFunctions: digamma, loggamma
 
+# AD-safe density/CDF hooks and backend-aware primal unwrapping (which also
+# ensures EpiAwareADTools' Enzyme extension is loaded alongside this package).
+import EpiAwareADTools: primal_distribution
+using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, ccdf_ad_safe,
+    logccdf_ad_safe, pdf_ad_safe, primal
+
 # Functions we extend for the wrapper.
 import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
     logccdf, quantile, mean, var, sampler, mode, modes,

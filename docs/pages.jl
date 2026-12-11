@@ -38,7 +38,6 @@ pages = [
         "Internal API" => "lib/internals.md",
         "Extensions" => [
             "Enzyme" => "extensions/enzyme.md",
-            "ForwardDiff" => "extensions/forward-diff.md",
             "Mooncake" => "extensions/mooncake.md",
             "Roots" => "extensions/roots.md",
             "Test" => "extensions/test.md",

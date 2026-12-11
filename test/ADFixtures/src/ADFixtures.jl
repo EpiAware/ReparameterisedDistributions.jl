@@ -309,7 +309,7 @@ module ADFixtures
     # `ReparameterisedDistributionsRootsExt`) rather than exact algebra.
     # ForwardDiff and ReverseDiff were always unaffected (the
     # implicit-function-theorem correction supplies the derivative regardless of
-    # how the root itself was found — see `_primal` in src/numeric.jl); Enzyme
+    # how the root itself was found — see `EpiAwareADTools.primal` in src/numeric.jl); Enzyme
     # and Mooncake used to trace INTO Roots' own internals when building a
     # derivative rule for the solve and fail there
     # (`Enzyme.Compiler.IllegalTypeAnalysisException` for both Enzyme variants,
@@ -317,7 +317,7 @@ module ADFixtures
     # during AD" — for both Mooncake variants). `ReparameterisedDistributionsEnzymeExt`
     # and `ReparameterisedDistributionsMooncakeExt` now give
     # `_solve_moment_equation` the same `EnzymeRules.inactive` /
-    # `Mooncake.@zero_derivative` treatment `_primal` already gets, so the IFT
+    # `Mooncake.@zero_derivative` treatment `primal` already gets, so the IFT
     # correction supplies the derivative on all six backends; verified against
     # the ForwardDiff reference at several (mean, sd) points including the CV
     # window's edge, on both arm64 and linux/amd64.

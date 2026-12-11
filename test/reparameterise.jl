@@ -433,3 +433,30 @@ end
     @test all(isfinite, g_beta)
     @test all(!=(0), g_beta)
 end
+
+@testitem "EpiAwareADTools.primal_distribution strips AD wrappers cleanly" begin
+    using Distributions, ForwardDiff
+    const primal_dist = ReparameterisedDistributions.primal_distribution
+
+    d_dual = reparameterise(
+        Gamma;
+        sd = ForwardDiff.Dual(3.0, 0.0, 1.0),
+        mean = ForwardDiff.Dual(8.0, 1.0, 0.0)
+    )
+    d_plain = primal_dist(d_dual)
+    @test d_plain == reparameterise(Gamma; mean = 8.0, sd = 3.0)
+    @test params(d_plain) === (8.0, 3.0)
+
+    nested_mean = ForwardDiff.Dual(ForwardDiff.Dual(8.0, 1.0), ForwardDiff.Dual(0.0, 0.0))
+    nested_sd = ForwardDiff.Dual(ForwardDiff.Dual(3.0, 0.0), ForwardDiff.Dual(1.0, 0.0))
+    @test primal_dist(reparameterise(Gamma; mean = nested_mean, sd = nested_sd)) === d_plain
+
+    d_f32 = reparameterise(LogNormal; mean = 8.0f0, sd = 2.0f0)
+    @test primal_dist(d_f32) === d_f32
+
+    d_invalid = reparameterise(
+        LogNormal; mean = ForwardDiff.Dual(-1.0, 1.0),
+        sd = ForwardDiff.Dual(2.0, 0.0), check_args = false
+    )
+    @test params(primal_dist(d_invalid)) === (-1.0, 2.0)
+end

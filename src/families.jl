@@ -21,7 +21,8 @@ end
 # it to `Inf` and `logpdf` gives `NaN`, not `-Inf`.
 function valid_moments(::Type{LogNormal}, ::Val{(:mean, :sd)}, vals)
     mean, sd = vals
-    return mean > 0 && sd > 0 && isfinite((sd / mean)^2)
+    return isfinite(mean) && isfinite(sd) && mean > 0 && sd > 0 &&
+        isfinite((sd / mean)^2)
 end
 
 # The same, given the variance instead of the standard deviation.
@@ -118,7 +119,8 @@ function valid_moments(
         ::Val{(:mean, :overdispersion)}, vals
     )
     mean, a = vals
-    return mean > 0 && a > 0 && isfinite(1 / a)
+    return isfinite(mean) && isfinite(a) && mean > 0 && a > 0 &&
+        isfinite(1 / a)
 end
 
 # NegativeBinomial by mean and dispersion, the reciprocal of overdispersion:
@@ -142,7 +144,8 @@ function valid_moments(
         ::Val{(:dispersion, :mean)}, vals
     )
     dispersion, mean = vals
-    return dispersion > 0 && mean > 0
+    return isfinite(dispersion) && isfinite(mean) && dispersion > 0 &&
+        mean > 0
 end
 
 # Exponential by rate: the native `Exponential(θ)` takes the scale, so
@@ -154,7 +157,7 @@ end
 
 function valid_moments(::Type{Exponential}, ::Val{(:rate,)}, vals)
     rate, = vals
-    return rate > 0
+    return isfinite(rate) && rate > 0
 end
 
 # Gamma by shape and rate: the shape is native, and the rate inverts to a
@@ -169,7 +172,7 @@ end
 
 function valid_moments(::Type{Gamma}, ::Val{(:rate, :shape)}, vals)
     rate, shape = vals
-    return rate > 0 && shape > 0
+    return isfinite(rate) && isfinite(shape) && rate > 0 && shape > 0
 end
 
 # SkewNormal by centre, scale and the probability mass below the centre, an
@@ -196,7 +199,7 @@ function valid_moments(
         ::Val{(:centre, :mass_below_centre, :scale)}, vals
     )
     centre, m, scale = vals
-    return scale > 0 && 0 < m < 1
+    return isfinite(centre) && isfinite(scale) && scale > 0 && 0 < m < 1
 end
 
 # Beta by mean and standard deviation. A Beta(alpha, beta) has
