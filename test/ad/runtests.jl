@@ -18,19 +18,29 @@
 # also uploads an empty coverage flag behind a public badge.
 
 using TestItemRunner
+import EpiAwarePackageTools
+
+# With `AD_SHARD=k/n` set (the reusable `ad.yml` sets it when a backend has
+# `ad_shards`), this job runs only the kth of n parts of the matched items:
+# they are sorted by file then name and dealt in turn. An item that splits its
+# own work by `AD_SHARD` (it calls `test_working_backend` or `run_selected`,
+# say) runs on every shard instead and takes its share there. Unset, every
+# matched item runs. See `EpiAwarePackageTools.ad_shard_filter`.
+selected = Symbol.(ARGS)
+wanted(ti) = isempty(selected) || any(in(ti.tags), selected)
+in_shard = EpiAwarePackageTools.ad_shard_filter(@__DIR__, wanted)
 
 if isempty(ARGS)
-    TestItemRunner.run_tests(@__DIR__)
+    TestItemRunner.run_tests(@__DIR__; filter = in_shard)
 else
-    selected = Symbol.(ARGS)
     # `filter` is called once per discovered item, so it doubles as the
     # matched-anything check without reaching into TestItemRunner internals.
     matched = Ref(false)
     TestItemRunner.run_tests(
         @__DIR__; filter = function (ti)
-            hit = any(in(ti.tags), selected)
+            hit = wanted(ti)
             hit && (matched[] = true)
-            return hit
+            return hit && in_shard(ti)
         end
     )
     matched[] || error(

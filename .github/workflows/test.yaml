@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@8c1e09003b9cf0d2eb3cbec7aa726855bb365ac5
+    uses: EpiAware/.github/.github/workflows/tests.yml@bc6b889f15e952ddd6b2effdb1f5608f0b9465c6
     with:
       # No LTS (1.10). The kit's test environment pins EpiAwarePackageTools via
       # `[sources]`, which Pkg only honours on Julia 1.11+. On 1.10 it is

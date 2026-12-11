@@ -4,9 +4,9 @@ name: Benchmark history
 # Persistent benchmark timeline, run as a grid with one job per top-level
 # benchmark group (`BENCHMARK_SPLIT: groups`, or one job with `none`). A job
 # runs its group for each revision in turn on its own machine, each revision
-# in a fresh process with that revision's own `test/ADFixtures`. A tag's
-# results are cached per group, so a tag that has been measured is never
-# measured again. A final job merges the groups and deploys them.
+# in a fresh process with the pushed commit's script and `test/ADFixtures`.
+# A tag's results are cached per group, so a tag that has been measured is
+# never measured again. A final job merges the groups and deploys them.
 #
 # Persistent benchmark timeline. The PR-comparison workflow
 # (`benchmark.yaml`) runs on `pull_request` and only posts a base-vs-head
@@ -57,6 +57,9 @@ env:
   BENCHMARK_HISTORY_TAGS: 5
   BENCHMARK_HISTORY_TIERS: default
   BENCHMARK_SPLIT: groups
+  # The most samples a published benchmark keeps, 0 for all of them. Set it
+  # with the `benchmark_history_max_samples` scaffold option.
+  BENCHMARK_HISTORY_MAX_SAMPLES: 0
   # Part of every cache key. Bump it to discard all cached results.
   BENCHMARK_CACHE_EPOCH: 1
 
@@ -297,11 +300,11 @@ jobs:
       # benchmark/Project.toml declares ADFixtures as a path source at
       # `../test/ADFixtures`. benchpkg copies that file into a `/tmp/`
       # tempdir, where Pkg resolves the relative source to
-      # `/tmp/test/ADFixtures`, so stage it there before each revision. The
-      # fixtures come from the revision being measured, so an API change
-      # across tags does not run an old tag against new fixtures. A tag that
-      # predates the fixtures falls back to the pushed commit's. A
-      # no-op for a non-AD package (no `test/ADFixtures` at either).
+      # `/tmp/test/ADFixtures`, so stage it there. The fixtures come from
+      # the pushed commit, the same revision as the script, so the script
+      # never calls a fixture function an older tag lacks (#623). Fixtures
+      # that time older tags gate a scenario on the features that tag has.
+      # A no-op for a non-AD package (no `test/ADFixtures`).
       - name: Run benchmarks
         env:
           REVS: ${{ needs.revs.outputs.revs }}
@@ -313,6 +316,13 @@ jobs:
           BENCHMARK_TIER: ${{ matrix.tier }}
         run: |
           mkdir -p results
+          rm -rf /tmp/test/ADFixtures
+          if git cat-file -e "$GITHUB_SHA:test/ADFixtures" 2>/dev/null; then
+            echo "staging test/ADFixtures from $GITHUB_SHA"
+            git archive "$GITHUB_SHA" test/ADFixtures | tar -x -C /tmp
+          else
+            echo "no test/ADFixtures to stage"
+          fi
           for f in results/*.json; do
             [ -f "$f" ] || continue
             keep=""
@@ -326,20 +336,6 @@ jobs:
                ls results/*"@$rev.json" >/dev/null 2>&1; then
               echo "cached: $rev"
               continue
-            fi
-            src=""
-            for candidate in "$rev" "$GITHUB_SHA"; do
-              if git cat-file -e "$candidate:test/ADFixtures" 2>/dev/null; then
-                src="$candidate"
-                break
-              fi
-            done
-            rm -rf /tmp/test/ADFixtures
-            if [ -n "$src" ]; then
-              echo "staging test/ADFixtures from $src"
-              git archive "$src" test/ADFixtures | tar -x -C /tmp
-            else
-              echo "no test/ADFixtures to stage"
             fi
             filter=""
             if [ -n "$GROUP" ]; then
@@ -370,6 +366,34 @@ jobs:
     if: ${{ !cancelled() && needs.revs.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # Each revision has one result file per group, which are disjoint, so
+      # a deep merge of the JSON objects puts them back together.
+      #
+      # With `BENCHMARK_HISTORY_MAX_SAMPLES` above 0, a benchmark with more
+      # samples than that keeps that many order statistics, evenly spaced
+      # from the fastest to the slowest, in the order they ran and each with
+      # its own GC time. The minimum and maximum are exact and the quartiles
+      # close, and the file no longer grows with the samples taken (#624).
+      MERGE_FILTER: |
+        def thin($n):
+          (.times | length) as $len
+          | if $n < 1 or $len <= $n then .
+            else . as $t
+              | ([range(0; $len)] | sort_by($t.times[.])) as $order
+              | ([range(0; $n) as $k
+                  | $order[if $n == 1 then 0
+                           else ($k * ($len - 1) / ($n - 1) | floor) end]]
+                 | sort) as $keep
+              | .times = [$keep[] as $i | $t.times[$i]]
+              | if (.gctimes | type) == "array" and
+                   (.gctimes | length) == $len
+                then .gctimes = [$keep[] as $i | $t.gctimes[$i]]
+                else . end
+            end;
+        reduce .[] as $x ({}; . * $x)
+        | walk(if type == "object" and (.times | type) == "array"
+               then thin($max) else . end)
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/setup-julia@v3
@@ -401,8 +425,9 @@ jobs:
                     Pkg.build("AirspeedVelocity")'
           echo "$HOME/.julia/bin" >> "$GITHUB_PATH"
 
-      # Each revision has one result file per group, which are disjoint, so
-      # a deep merge of the JSON objects puts them back together.
+      # `MERGE_FILTER` above merges the groups of each revision. `-c` keeps
+      # the output compact: pretty-printed, a large grid passes GitHub's
+      # 100 MB file limit (#624).
       - name: Merge groups
         if: ${{ !(github.event_name == 'schedule' || inputs.tier) }}
         env:
@@ -412,7 +437,8 @@ jobs:
           for rev in ${REVS//,/ }; do
             files=(cells/*/*"@$rev.json")
             [ -f "${files[0]}" ] || { echo "no results for $rev"; continue; }
-            jq -s 'reduce .[] as $x ({}; . * $x)' "${files[@]}" \
+            jq -c -s --argjson max "$BENCHMARK_HISTORY_MAX_SAMPLES" \
+              "$MERGE_FILTER" "${files[@]}" \
               > "results/$(basename "${files[0]}")"
           done
 
@@ -431,7 +457,8 @@ jobs:
               { echo "no results for tier $tier"; continue; }
             out="public/tiers/$tier/results"
             mkdir -p "$out"
-            jq -s 'reduce .[] as $x ({}; . * $x)' "${files[@]}" \
+            jq -c -s --argjson max "$BENCHMARK_HISTORY_MAX_SAMPLES" \
+              "$MERGE_FILTER" "${files[@]}" \
               > "$out/$(basename "${files[0]}")"
             cp "$out/$(basename "${files[0]}")" "$out/latest.json"
           done
@@ -493,6 +520,29 @@ jobs:
             echo "\`results/\` holds the raw per-revision benchmark data,"
             echo "with \`latest.json\` the file for the newest revision."
           } > public/README.md
+
+      # GitHub refuses a push with a file over 100 MiB and warns above
+      # 50 MiB. Check every file about to be deployed, so an oversized one
+      # fails here with its name and size rather than as a push error.
+      - name: Check published file sizes
+        run: |
+          [ -d public ] || exit 0
+          status=0
+          while IFS= read -r -d '' f; do
+            size=$(wc -c < "$f" | tr -d ' ')
+            mib=$(awk -v b="$size" 'BEGIN { printf "%.1f", b / 1048576 }')
+            if [ "$size" -gt 104857600 ]; then
+              echo "::error::$f is $mib MiB, over GitHub's" \
+                "100 MiB file limit. Cap the samples each benchmark keeps" \
+                "with the benchmark_history_max_samples scaffold option."
+              status=1
+            elif [ "$size" -gt 52428800 ]; then
+              echo "::warning::$f is $mib MiB, near GitHub's" \
+                "100 MiB file limit. The benchmark_history_max_samples" \
+                "scaffold option caps the samples each benchmark keeps."
+            fi
+          done < <(find public -type f -print0)
+          exit $status
 
       # Deploy to a dedicated `benchmarks` branch, deliberately not
       # gh-pages: Documenter force-pushes gh-pages on every docs build,
