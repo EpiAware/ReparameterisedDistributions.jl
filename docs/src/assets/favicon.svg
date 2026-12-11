@@ -1,0 +1,15 @@
+<!-- ReparameterisedDistributions.jl favicon: the violet density curve above
+     two parameter axes with sky and rose points, drawn for 16 to 48 px.
+     Regenerate favicon.ico after editing:
+       for s in 16 32 48; do rsvg-convert -w $s favicon.svg -o $s.png; done
+       convert 16.png 32.png 48.png favicon.ico && rm 16.png 32.png 48.png -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="ReparameterisedDistributions.jl favicon">
+  <title>ReparameterisedDistributions.jl favicon</title>
+  <path d="M 3,15 C 8,15 10.5,4 16,4 C 21.5,4 24,15 29,15" fill="none" stroke="#8b5cf6" stroke-width="3" stroke-linecap="round"/>
+  <line x1="3" y1="21" x2="29" y2="21" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="11" cy="21" r="2.5" fill="#0ea5e9"/>
+  <circle cx="21" cy="21" r="2.5" fill="#0ea5e9"/>
+  <line x1="3" y1="28" x2="29" y2="28" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="7" cy="28" r="2.5" fill="#f43f5e"/>
+  <circle cx="25" cy="28" r="2.5" fill="#f43f5e"/>
+</svg>
