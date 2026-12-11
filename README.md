@@ -27,7 +27,7 @@
 ## Getting started
 
 See the
-[Getting started documentation](https://reparameteriseddistributions.epiaware.org/dev/getting-started/)
+[Getting started documentation](https://reparameteriseddistributions.epiaware.org/dev/tutorials/)
 for every supported parameterisation.
 
 ```jl
@@ -101,7 +101,7 @@ draw(
 
 ## Where to learn more
 
-- [Getting started](https://reparameteriseddistributions.epiaware.org/dev/getting-started/),
+- [Getting started](https://reparameteriseddistributions.epiaware.org/dev/tutorials/),
   for the full walkthrough.
 - [Documentation](https://reparameteriseddistributions.epiaware.org/dev/)
 - [EpiAware](https://github.com/EpiAware), the wider ecosystem this package

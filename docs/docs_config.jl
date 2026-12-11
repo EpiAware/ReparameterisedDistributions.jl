@@ -24,7 +24,14 @@ const HEAVY_TUTORIALS = String[
 
 # Where the tutorial `.jl` sources and rendered `.md` pages live, relative to
 # `docs/src`.
-const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
+const TUTORIALS_SUBDIR = "tutorials"
+
+const TUTORIALS = [
+    "Priors on moments" => "priors-on-moments.md",
+]
+
+const DEVELOPMENT_EXTEND_PAGE =
+    "Adding a reparameterisation" => "developer/adding-a-reparameterisation.md"
 
 # Fast-build stubs (`--skip-notebooks`): `"file.md" => "# Heading"` pairs. The
 # heading should preserve the tutorial's `@id` (e.g.
