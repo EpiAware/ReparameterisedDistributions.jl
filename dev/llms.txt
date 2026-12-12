@@ -1,0 +1,49 @@
+# ReparameterisedDistributions.jl
+
+> _Parameter-convention switches for Distributions.jl._
+
+Base URL: https://reparameteriseddistributions.epiaware.org/dev/
+
+Repository: https://github.com/EpiAware/ReparameterisedDistributions.jl. Load only the individual `.md` pages needed for your task, or query live installed docstrings with `@doc ReparameterisedDistributions.<symbol>`.
+
+### Public API
+
+Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc ReparameterisedDistributions.<symbol>`.
+
+- `AbstractReparameterisedDistribution`: Supertype for a distribution that stands in for a native family under a different parameterisation.
+- `Reparameterised`: A native distribution family stood up under an alternative parameterisation.
+- `native`: The native distribution a wrapper's alternative parameters convert to.
+- `reparameterise`: Wrap `dist_or_type` so that the keyword parameters given here are its parameters.
+- `rescale`: Scale `d`'s named parameter by `factor`, holding the others fixed.
+- `solve_moment`: Solve a family's own moment equation for a scalar `s`, exactly and differentiably, regardless of which solver backend runs the root-find.
+- `test_reparameterisation`: Check a registered (family, parameter-name) pair against the whole registration contract.
+- `to_native`: The closed-form conversion from a family's alternative parameters to the native distribution.
+- `valid_moments`: Whether a family's alternative parameters describe a member of the family, answered without converting or throwing.
+
+## Overview
+
+- [Home](index.md): _Parameter-convention switches for Distributions.jl._
+- [Release notes](release-notes.md): Every release of this package is published as a GitHub release.
+
+## Tutorials
+
+- [Overview](tutorials/index.md): `reparameterise` wraps a distribution family so that its moments are its parameters, whichever package the family is defined in.
+- [Priors on moments](tutorials/priors-on-moments.md): A delay can be elicited as a mean and a standard deviation, and you may want to put the prior straight onto those.
+
+## Reference
+
+- [Public API](lib/public.md): Full public API reference for ReparameterisedDistributions.jl.
+- [Internal API](lib/internals.md): Internal implementation documentation for ReparameterisedDistributions.jl.
+
+## Benchmarks
+
+- [Performance over time](benchmarks/over-time.md): How `ReparameterisedDistributions`'s benchmark suites have moved across recent revisions: an overall summary across the package first, then one section per suite.
+- [AD comparison](benchmarks/ad-comparison.md): What each AD backend costs on ReparameterisedDistributions.jl's shared AD scenario set.
+
+## Development
+
+- [Overview](developer/index.md): This page is for anyone working on `ReparameterisedDistributions` itself.
+- [Contributing](developer/contributing.md): This page is for anyone opening an issue or pull request on `ReparameterisedDistributions`.
+- [Adding a reparameterisation](developer/adding-a-reparameterisation.md): A parameterisation is registered by two methods.
+- [Release process](developer/release-process.md): This page is for maintainers releasing a new version of `ReparameterisedDistributions`.
+
