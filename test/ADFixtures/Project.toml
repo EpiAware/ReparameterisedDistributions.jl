@@ -16,3 +16,13 @@ ReparameterisedDistributions = "7cd6e41d-e337-45a7-b8fc-acb99a44bf42"
 
 [sources]
 ReparameterisedDistributions = {path = "../.."}
+
+[compat]
+ADTypes = "1.25.0"
+DifferentiationInterface = "0.7.22"
+DifferentiationInterfaceTest = "0.11.0"
+Distributions = "0.25.136"
+Enzyme = "0.13.221"
+ForwardDiff = "1.5.0"
+Mooncake = "0.5.74"
+ReverseDiff = "1.18.11"
