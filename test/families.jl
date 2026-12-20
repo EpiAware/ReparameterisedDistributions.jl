@@ -504,22 +504,24 @@ end
     # itself only manifests on x86_64, where the AD suite is the only thing
     # that would otherwise catch it.
     # The 3-arg fallback's signature is a `UnionAll` over its `D` and
-    # `names`; unwrap before indexing, then drop it below because those two
-    # come out as `TypeVar`s rather than a type and a name tuple. Shared
-    # between `to_native` and `valid_moments`, whose fallbacks have the
-    # identical shape, so it also extracts the registered pairs below.
+    # `names`, so it is skipped; every registered pair has a concrete
+    # signature. Shared between `to_native` and `valid_moments`, whose
+    # fallbacks have the identical shape, so it also extracts the registered
+    # pairs below. The family and names are read by dispatch rather than by
+    # field access, since the kind of `Type{D}` differs between Julia
+    # versions.
+    _family(::Type{Type{D}}) where {D} = D
+    _family(_) = nothing
+    _names(::Type{Val{names}}) where {names} = names
+    _names(_) = nothing
     function _registered_pairs(f)
         pairs = Tuple{Any, Any}[]
         for m in methods(f)
             # Skip any test-only registration made from another test item.
             m.module === RD || continue
-            sig = Base.unwrap_unionall(m.sig)
-            fam = sig.parameters[2]
-            val = sig.parameters[3]
-            fam isa DataType && fam <: Type || continue
-            val isa DataType && val <: Val || continue
-            D = fam.parameters[1]
-            names = val.parameters[1]
+            m.sig isa UnionAll && continue
+            D = _family(m.sig.parameters[2])
+            names = _names(m.sig.parameters[3])
             D isa Type && names isa Tuple{Vararg{Symbol}} || continue
             push!(pairs, (D, names))
         end
