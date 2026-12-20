@@ -4,7 +4,7 @@ JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 ReparameterisedDistributions = "7cd6e41d-e337-45a7-b8fc-acb99a44bf42"
 
 [sources]
-EpiAwarePackageTools = {rev = "01c7b70fa0b509aa931cb5d9050f5a0aa6a3e9f0", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+EpiAwarePackageTools = {rev = "e60ea3213ec5c9e526b0ad6f90574a6ad84c6fe6", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 ReparameterisedDistributions = {path = "../.."}
 
 [compat]
