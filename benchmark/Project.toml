@@ -4,8 +4,9 @@ EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 ReparameterisedDistributions = "7cd6e41d-e337-45a7-b8fc-acb99a44bf42"
 
 [sources]
+EpiAwarePackageTools = {rev = "8239f3dac187e81d4af5e2372b773ef996be437d", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 ReparameterisedDistributions = {path = ".."}
 
 [compat]
 BenchmarkTools = "1"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"

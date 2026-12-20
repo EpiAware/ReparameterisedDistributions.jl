@@ -32,8 +32,8 @@ module ADFixtures
         )
     end
 
-    # Observations travel as a `Constant` context rather than a closure capture, so
-    # Enzyme differentiates cleanly.
+    # Observations travel as a `Constant` context rather than a closure capture,
+    # so Enzyme differentiates cleanly.
     const _OBS = [4.2, 7.1, 9.8, 12.4, 6.0]
 
     # Counts, for the discrete family.
@@ -44,21 +44,27 @@ module ADFixtures
 
     # `θ = [mean, sd]` — the coordinates a sampler actually moves in.
     function _meansd_loglik(θ, obs)
-        d = reparameterise(LogNormal; mean = θ[1], sd = θ[2], check_args = false)
+        d = reparameterise(
+            LogNormal; mean = θ[1], sd = θ[2], check_args = false
+        )
         return sum(x -> logpdf(d, x), obs)
     end
 
-    # The variance-named parameterisation, so the second registered name tuple is
-    # covered rather than assumed to behave.
+    # The variance-named parameterisation, so the second registered name tuple
+    # is covered rather than assumed to behave.
     function _meanvar_loglik(θ, obs)
-        d = reparameterise(LogNormal; mean = θ[1], var = θ[2], check_args = false)
+        d = reparameterise(
+            LogNormal; mean = θ[1], var = θ[2], check_args = false
+        )
         return sum(x -> logpdf(d, x), obs)
     end
 
     # A `cdf` path as well as a density one: a censored or truncated likelihood
     # differentiates through the cdf, and that path can break independently.
     function _meansd_cdf(θ, obs)
-        d = reparameterise(LogNormal; mean = θ[1], sd = θ[2], check_args = false)
+        d = reparameterise(
+            LogNormal; mean = θ[1], sd = θ[2], check_args = false
+        )
         return sum(x -> cdf(d, x), obs)
     end
 
@@ -67,16 +73,19 @@ module ADFixtures
         return sum(x -> logpdf(d, x), obs)
     end
 
-    # The (mean, shape) pair derives only the scale, so it is a different code path
-    # from (mean, sd) and can break on its own.
+    # The (mean, shape) pair derives only the scale, so it is a different code
+    # path from (mean, sd) and can break on its own.
     function _gamma_meanshape_loglik(θ, obs)
-        d = reparameterise(Gamma; mean = θ[1], shape = θ[2], check_args = false)
+        d = reparameterise(
+            Gamma; mean = θ[1], shape = θ[2], check_args = false
+        )
         return sum(x -> logpdf(d, x), obs)
     end
 
-    # The discrete family. Counts are the observations, and the gradient is taken
-    # with respect to the mean and the overdispersion — a `1 / a` appears in the
-    # conversion, so this is the most fragile of the closed forms under AD.
+    # The discrete family. Counts are the observations, and the gradient is
+    # taken with respect to the mean and the overdispersion — a `1 / a` appears
+    # in the conversion, so this is the most fragile of the closed forms under
+    # AD.
     function _nbinom_loglik(θ, counts)
         d = reparameterise(
             NegativeBinomial; mean = θ[1], overdispersion = θ[2],
@@ -85,9 +94,10 @@ module ADFixtures
         return sum(k -> logpdf(d, k), counts)
     end
 
-    # The reciprocal convention. `θ = [dispersion, mean]`, the canonical (sorted)
-    # order the wrapper itself stores, so this exercises the parameterisation the
-    # way the closed form actually sees it rather than the call-site order.
+    # The reciprocal convention. `θ = [dispersion, mean]`, the canonical
+    # (sorted) order the wrapper itself stores, so this exercises the
+    # parameterisation the way the closed form actually sees it rather than the
+    # call-site order.
     function _nbinom_dispersion_loglik(θ, counts)
         d = reparameterise(
             NegativeBinomial; dispersion = θ[1], mean = θ[2],
@@ -103,16 +113,20 @@ module ADFixtures
         return sum(x -> logpdf(d, x), obs)
     end
 
-    # The reciprocal of (mean, shape): the rate, not the mean, is native-adjacent
-    # here (native scale = 1 / rate), so this is a different code path.
+    # The reciprocal of (mean, shape): the rate, not the mean, is
+    # native-adjacent here (native scale = 1 / rate), so this is a different
+    # code path.
     function _gamma_rateshape_loglik(θ, obs)
-        d = reparameterise(Gamma; rate = θ[1], shape = θ[2], check_args = false)
+        d = reparameterise(
+            Gamma; rate = θ[1], shape = θ[2], check_args = false
+        )
         return sum(x -> logpdf(d, x), obs)
     end
 
-    # `θ = [centre, mass_below_centre, scale]`, the canonical (sorted) order. Not a
-    # `cdf` scenario: Distributions.jl has no `cdf` for `SkewNormal` at all (Owen's
-    # T is not implemented there), so only the density path is exercised.
+    # `θ = [centre, mass_below_centre, scale]`, the canonical (sorted) order.
+    # Not a `cdf` scenario: Distributions.jl has no `cdf` for `SkewNormal` at
+    # all (Owen's T is not implemented there), so only the density path is
+    # exercised.
     function _skewnormal_loglik(θ, obs)
         d = reparameterise(
             SkewNormal; centre = θ[1], mass_below_centre = θ[2],
@@ -122,8 +136,8 @@ module ADFixtures
     end
 
     # `θ = [mean, sd]`. The conversion divides by `sd^2` twice over (once inside
-    # `nu`, once again through `alpha`/`beta`), so this is the fragile case among
-    # the new closed forms under AD.
+    # `nu`, once again through `alpha`/`beta`), so this is the fragile case
+    # among the new closed forms under AD.
     function _beta_meansd_loglik(θ, props)
         d = reparameterise(Beta; mean = θ[1], sd = θ[2], check_args = false)
         return sum(x -> logpdf(d, x), props)
@@ -146,7 +160,9 @@ module ADFixtures
     # implicit-function-theorem correction under every wired backend, not just
     # ForwardDiff.
     function _weibull_meansd_loglik(θ, obs)
-        d = reparameterise(Weibull; mean = θ[1], sd = θ[2], check_args = false)
+        d = reparameterise(
+            Weibull; mean = θ[1], sd = θ[2], check_args = false
+        )
         return sum(x -> logpdf(d, x), obs)
     end
 
@@ -172,13 +188,15 @@ module ADFixtures
         return mean(Frechet(θ[1], scale))
     end
 
-    """
+    @doc raw"""
         scenarios(; with_reference = false, category = :marginal)
 
     The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
     `res1` carries a ForwardDiff reference when `with_reference = true`.
     """
-    function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
+    function scenarios(;
+            with_reference::Bool = false, category::Symbol = :marginal
+        )
         out = DIT.Scenario{:gradient, :out}[]
         reals = (Constant(_OBS),)
         counts = (Constant(_COUNTS),)
@@ -190,8 +208,8 @@ module ADFixtures
             ("LogNormal(mean, sd) cdf", _meansd_cdf, [8.0, 2.0], reals),
             ("Gamma(mean, sd) loglik", _gamma_meansd_loglik, [8.0, 3.0], reals),
             (
-                "Gamma(mean, shape) loglik", _gamma_meanshape_loglik, [8.0, 3.0],
-                reals,
+                "Gamma(mean, shape) loglik", _gamma_meanshape_loglik,
+                [8.0, 3.0], reals,
             ),
             (
                 "NegativeBinomial(mean, overdispersion) loglik", _nbinom_loglik,
@@ -201,10 +219,13 @@ module ADFixtures
                 "NegativeBinomial(dispersion, mean) loglik",
                 _nbinom_dispersion_loglik, [2.0, 10.0], counts,
             ),
-            ("Exponential(rate) loglik", _exponential_rate_loglik, [0.5], reals),
             (
-                "Gamma(rate, shape) loglik", _gamma_rateshape_loglik, [0.5, 3.0],
+                "Exponential(rate) loglik", _exponential_rate_loglik, [0.5],
                 reals,
+            ),
+            (
+                "Gamma(rate, shape) loglik", _gamma_rateshape_loglik,
+                [0.5, 3.0], reals,
             ),
             (
                 "SkewNormal(centre, mass_below_centre, scale) loglik",
@@ -241,8 +262,8 @@ module ADFixtures
             # locally constant. Not the CV-edge cases above, which are valid
             # but numerically fragile, a different failure mode.
             (
-                "Gamma(mean, sd) loglik at invalid moments", _gamma_meansd_loglik,
-                [-8.0, 3.0], reals,
+                "Gamma(mean, sd) loglik at invalid moments",
+                _gamma_meansd_loglik, [-8.0, 3.0], reals,
             ),
             ("Gamma(mean, sd) cdf", _gamma_meansd_cdf, [8.0, 3.0], reals),
             ("Beta(mean, sd) cdf", _beta_meansd_cdf, [0.3, 0.1], props),
@@ -261,18 +282,19 @@ module ADFixtures
                 out,
                 DIT.Scenario{:gradient, :out}(
                     f, θ, contexts...; name = name,
-                    # Prepare at the real point, not at `zero(x)`: a zero mean would
-                    # build a degenerate distribution and trip a domain error, and a
-                    # zero overdispersion would divide by zero.
+                    # Prepare at the real point, not at `zero(x)`: a zero mean
+                    # would build a degenerate distribution and trip a domain
+                    # error, and a zero overdispersion would divide by zero.
                     prep_args = (; x = θ, contexts = contexts),
-                    res1 = with_reference ? _reference(f, θ, contexts) : nothing
+                    res1 = with_reference ?
+                        _reference(f, θ, contexts) : nothing
                 )
             )
         end
         return out
     end
 
-    """
+    @doc raw"""
         backends()
 
     The AD backends to test, as `(; name, backend)` named tuples.
@@ -296,7 +318,10 @@ module ADFixtures
                     mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
                 ),
             ),
-            (name = "Mooncake reverse", backend = AutoMooncake(config = nothing)),
+            (
+                name = "Mooncake reverse",
+                backend = AutoMooncake(config = nothing),
+            ),
             (name = "Mooncake forward", backend = AutoMooncakeForward()),
         ]
     end
@@ -309,13 +334,14 @@ module ADFixtures
     # `ReparameterisedDistributionsRootsExt`) rather than exact algebra.
     # ForwardDiff and ReverseDiff were always unaffected (the
     # implicit-function-theorem correction supplies the derivative regardless of
-    # how the root itself was found — see `EpiAwareADTools.primal` in src/numeric.jl); Enzyme
-    # and Mooncake used to trace INTO Roots' own internals when building a
-    # derivative rule for the solve and fail there
+    # how the root itself was found — see `EpiAwareADTools.primal` in
+    # src/numeric.jl); Enzyme and Mooncake used to trace INTO Roots' own
+    # internals when building a derivative rule for the solve and fail there
     # (`Enzyme.Compiler.IllegalTypeAnalysisException` for both Enzyme variants,
     # an `ArgumentError` — "not permissible to bitcast to a differentiable type
-    # during AD" — for both Mooncake variants). `ReparameterisedDistributionsEnzymeExt`
-    # and `ReparameterisedDistributionsMooncakeExt` now give
+    # during AD" — for both Mooncake variants).
+    # `ReparameterisedDistributionsEnzymeExt` and
+    # `ReparameterisedDistributionsMooncakeExt` now give
     # `_solve_moment_equation` the same `EnzymeRules.inactive` /
     # `Mooncake.@zero_derivative` treatment `primal` already gets, so the IFT
     # correction supplies the derivative on all six backends; verified against

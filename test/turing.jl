@@ -11,7 +11,9 @@
         m ~ LogNormal(2.0, 0.5)
         s ~ truncated(Normal(2.0, 1.0); lower = 0.1)
         for i in eachindex(x)
-            x[i] ~ reparameterise(LogNormal; mean = m, sd = s, check_args = false)
+            x[i] ~ reparameterise(
+                LogNormal; mean = m, sd = s, check_args = false
+            )
         end
     end
 
@@ -37,7 +39,9 @@ end
         m ~ LogNormal(2.0, 0.5)
         s ~ truncated(Normal(2.0, 1.0); lower = 0.1)
         for i in eachindex(x)
-            x[i] ~ reparameterise(LogNormal; mean = m, sd = s, check_args = false)
+            x[i] ~ reparameterise(
+                LogNormal; mean = m, sd = s, check_args = false
+            )
         end
     end
 
@@ -50,8 +54,9 @@ end
 
     chain = sample(Xoshiro(2), delays(obs), NUTS(), 200; progress = false)
 
-    # The chain is in MOMENT coordinates — `m` and `s`, not a native `mu`/`sigma`
-    # that only implies them. That is the whole point of the package.
+    # The chain is in MOMENT coordinates — `m` and `s`, not a native
+    # `mu`/`sigma` that only implies them. That is the whole point of the
+    # package.
     pnames = Symbol.(Turing.FlexiChains.parameters(chain))
     @test :m in pnames
     @test :s in pnames

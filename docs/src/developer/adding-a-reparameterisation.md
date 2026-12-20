@@ -20,9 +20,9 @@ using ReparameterisedDistributions, Distributions
 
 Both are public, not exported, and both take the same three arguments.
 
-`D` is the distribution type being converted to, any subtype of `Distributions.Distribution` defined in this package, in Distributions.jl, or in your own.
-`names` is the tuple of alternative parameter names, carried as a `Val` so the pair is resolved at compile time rather than by comparing symbols at run time.
-`vals` is the alternative parameter values, in `names` order, already promoted to a common floating-point type.
+The first, `D`, is the distribution type being converted to, any subtype of `Distributions.Distribution` defined in this package, in Distributions.jl, or in your own.
+The second, `names`, is the tuple of alternative parameter names, carried as a `Val` so the pair is resolved at compile time rather than by comparing symbols at run time.
+The third, `vals`, holds the alternative parameter values, in `names` order, already promoted to a common floating-point type.
 
 Every call site in the package (`reparameterise`, `native`, `logpdf`, `pdf`, `loglikelihood` and the REPL `show` method) checks the predicate and then, separately, calls the conversion.
 Nothing calls the conversion without checking first.
@@ -119,7 +119,7 @@ end
 ```
 
 The root-find runs on the parameters stripped to their primal type, and the exact derivative is recovered afterwards by an implicit-function-theorem correction, so the conversion stays differentiable whatever the solver returns.
-`valid_moments` carries an extra duty here: it must also exclude requests the bracket cannot answer, so the solver is never reached with them.
+The predicate `valid_moments` carries an extra duty here: it must also exclude requests the bracket cannot answer, so the solver is never reached with them.
 
 `Weibull` by mean and standard deviation is the worked example in the package itself (`src/families.jl`), and the solver backend is supplied by a package extension, so a numeric family needs `Roots` loaded.
 

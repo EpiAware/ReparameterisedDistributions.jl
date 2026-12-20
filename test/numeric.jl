@@ -264,9 +264,8 @@ end
     # types (`Nothing, Nothing`) that only the core's generic
     # `(f, lo, hi)` method — not the extension's `(f, lo::Real, hi::Real)`
     # — can match.
-    @test_throws ArgumentError ReparameterisedDistributions._solve_moment_equation(
-        identity, nothing, nothing
-    )
+    solve = ReparameterisedDistributions._solve_moment_equation
+    @test_throws ArgumentError solve(identity, nothing, nothing)
     try
         ReparameterisedDistributions._solve_moment_equation(
             identity, nothing, nothing
