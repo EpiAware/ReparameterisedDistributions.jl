@@ -19,7 +19,7 @@ module ADFixtures
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
     using Distributions: Beta, Exponential, Frechet, Gamma, InverseGaussian,
         LogNormal, NegativeBinomial, SkewNormal, Weibull, censored, logpdf, cdf,
-        mean
+        mean, loglikelihood
     using ReparameterisedDistributions: reparameterise
 
     export scenarios, backends, broken_scenario_names,
@@ -166,6 +166,15 @@ module ADFixtures
         return sum(x -> logpdf(d, x), obs)
     end
 
+    # The same log-likelihood through `loglikelihood`, which converts to the
+    # native Weibull once rather than once per observation.
+    function _weibull_meansd_loglikelihood(θ, obs)
+        d = reparameterise(
+            Weibull; mean = θ[1], sd = θ[2], check_args = false
+        )
+        return loglikelihood(d, obs)
+    end
+
     function _gamma_meansd_cdf(θ, obs)
         d = reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false)
         return sum(x -> cdf(d, x), obs)
@@ -249,6 +258,10 @@ module ADFixtures
             (
                 "Weibull(mean, sd) loglik", _weibull_meansd_loglik, [8.0, 3.0],
                 reals,
+            ),
+            (
+                "Weibull(mean, sd) loglikelihood",
+                _weibull_meansd_loglikelihood, [8.0, 3.0], reals,
             ),
             # Near the fragile edge of the numerically solvable CV window
             # (`_weibull_shape_max` in src/families.jl): `mean = 74.916, sd =
