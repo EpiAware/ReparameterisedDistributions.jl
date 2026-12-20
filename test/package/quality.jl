@@ -88,6 +88,15 @@ end
     )
 end
 
+@testitem "Quality: docs logo" tags = [:quality] begin
+    using EpiAwarePackageTools
+    include(joinpath(@__DIR__, "qa_config.jl"))
+    # On by default. `docs_logo = false` in `qa_config.jl` switches it off,
+    # with a comment saying why.
+    enabled = hasproperty(QA_CONFIG, :docs_logo) ? QA_CONFIG.docs_logo : true
+    enabled && test_docs_logo(joinpath(@__DIR__, "..", ".."))
+end
+
 @testitem "Quality: docs pages in sync" tags = [:quality] begin
     using EpiAwarePackageTools
     include(joinpath(@__DIR__, "qa_config.jl"))
@@ -168,6 +177,18 @@ end
 @testitem "Quality: source paths" tags = [:quality] begin
     using EpiAwarePackageTools
     EpiAwarePackageTools.test_source_paths(joinpath(@__DIR__, "..", ".."))
+end
+
+@testitem "Quality: source pins" tags = [:quality] begin
+    using EpiAwarePackageTools
+    include(joinpath(@__DIR__, "qa_config.jl"))
+    # `pins` is an optional `QA_CONFIG` field: `(; ignore = ["Name"])` names
+    # packages to leave out, and `(; enabled = false)` switches the check off,
+    # with a comment saying why.
+    cfg = hasproperty(QA_CONFIG, :pins) ? QA_CONFIG.pins : (;)
+    get(cfg, :enabled, true) && EpiAwarePackageTools.test_source_pins(
+        joinpath(@__DIR__, "..", ".."); ignore = get(cfg, :ignore, String[])
+    )
 end
 
 @testitem "Quality: no release-notes file" tags = [:quality] begin
