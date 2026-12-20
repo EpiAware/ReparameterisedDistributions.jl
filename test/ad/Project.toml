@@ -17,7 +17,7 @@ TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 
 [sources]
 ADFixtures = {path = "../ADFixtures"}
-EpiAwarePackageTools = {rev = "8239f3dac187e81d4af5e2372b773ef996be437d", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+EpiAwarePackageTools = {rev = "3b6cc35193f97d16b49caa41cf2d43f5e45f2137", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 ReparameterisedDistributions = {path = "../.."}
 
 [compat]
