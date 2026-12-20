@@ -176,12 +176,22 @@ module ADFixtures
         return sum(x -> cdf(d, x), props)
     end
 
+    # Censored data record an observation beyond a bound at the bound, so the
+    # observations are clamped into the window and the boundary masses are
+    # scored too; outside it the log-likelihood would be `-Inf`.
     function _gamma_censored_loglik(θ, obs)
         d = censored(
             reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false),
             5.0, 11.0
         )
-        return sum(x -> logpdf(d, x), obs)
+        return sum(x -> logpdf(d, clamp(x, 5.0, 11.0)), obs)
+    end
+
+    # The likelihood rather than the log-likelihood: at invalid moments the
+    # log-likelihood is the constant `-Inf`, which finite differences cannot
+    # check, while the likelihood is the constant zero.
+    function _gamma_meansd_lik(θ, obs)
+        return exp(_gamma_meansd_loglik(θ, obs))
     end
 
     function _frechet_mean(θ, scale)
@@ -258,12 +268,13 @@ module ADFixtures
             # `mean < 0`: `valid_moments == false`, so `logpdf` is the constant
             # `-Inf` short-circuit, never reaching `to_native`. No scenario
             # above reaches that branch under AD — where #86's bug lived. The
-            # gradient is the zero vector on every backend, since the loglik is
-            # locally constant. Not the CV-edge cases above, which are valid
-            # but numerically fragile, a different failure mode.
+            # gradient is the zero vector on every backend, since the
+            # likelihood is locally the constant zero. Not the CV-edge cases
+            # above, which are valid but numerically fragile, a different
+            # failure mode.
             (
-                "Gamma(mean, sd) loglik at invalid moments",
-                _gamma_meansd_loglik, [-8.0, 3.0], reals,
+                "Gamma(mean, sd) likelihood at invalid moments",
+                _gamma_meansd_lik, [-8.0, 3.0], reals,
             ),
             ("Gamma(mean, sd) cdf", _gamma_meansd_cdf, [8.0, 3.0], reals),
             ("Beta(mean, sd) cdf", _beta_meansd_cdf, [0.3, 0.1], props),
