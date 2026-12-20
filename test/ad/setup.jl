@@ -51,5 +51,7 @@ end
 @testitem "AD extensions load" tags = [:ad, :ad_extensions] begin
     using EpiAwarePackageTools
     using ReparameterisedDistributions
-    EpiAwarePackageTools.test_extensions_load(ReparameterisedDistributions)
+    EpiAwarePackageTools.test_extensions_load(
+        ReparameterisedDistributions
+    )
 end
