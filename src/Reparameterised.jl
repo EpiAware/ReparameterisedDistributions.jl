@@ -311,6 +311,48 @@ false
 "
 valid_moments(::Type{D}, ::Val{names}, vals) where {D, names} = true
 
+@doc raw"
+The interval each alternative parameter of a family lies in.
+
+A fitting package reads it to choose a default prior and a transform for each
+parameter. It is a box, one `(lo, hi)` per name: [`valid_moments`](@ref) still
+decides whether a point is valid, for example when one parameter bounds another.
+
+Most parameters are positive, so the fallback gives `(0.0, Inf)` for every name.
+A family with a parameter outside the positive half-line adds a method
+alongside its [`to_native`](@ref) registration.
+
+# Arguments
+- the native family.
+- `Val(names)`: the alternative parameter names, in canonical (sorted) order.
+
+# Returns
+A tuple of `(lo, hi)` pairs of `Float64`, one per name, in `names` order.
+
+# Examples
+```jldoctest
+julia> using ReparameterisedDistributions, Distributions
+
+julia> using ReparameterisedDistributions: parameter_support
+
+julia> parameter_support(Beta, Val((:mean, :sd)))
+((0.0, 1.0), (0.0, Inf))
+
+julia> parameter_support(reparameterise(Gamma; mean = 4.0, sd = 2.0))
+((0.0, Inf), (0.0, Inf))
+```
+
+# See also
+- [`valid_moments`](@ref): the validity check, which can be tighter.
+"
+function parameter_support(::Type{D}, ::Val{names}) where {D, names}
+    return ntuple(_ -> (0.0, Inf), Val(length(names)))
+end
+
+function parameter_support(d::Reparameterised{D, names}) where {D, names}
+    return parameter_support(D, Val(names))
+end
+
 # Force the native conversion through the family's own argument checks once,
 # at construction. `to_native` itself builds with `check_args = false` so it
 # stays branch-free and differentiable on the hot path; this catches a class

@@ -216,3 +216,23 @@ end
         @test occursin("ReparameterisedDistributionsTestExt", msg)
     end
 end
+
+@testitem "parameter_support gives each parameter's interval" begin
+    using ReparameterisedDistributions, Distributions
+    using ReparameterisedDistributions: parameter_support
+
+    @test parameter_support(Gamma, Val((:mean, :sd))) ==
+        ((0.0, Inf), (0.0, Inf))
+    @test parameter_support(Beta, Val((:mean, :sd))) ==
+        ((0.0, 1.0), (0.0, Inf))
+    @test parameter_support(Beta, Val((:mean, :var))) ==
+        ((0.0, 1.0), (0.0, Inf))
+    @test parameter_support(
+        SkewNormal, Val((:centre, :mass_below_centre, :scale))
+    ) == ((-Inf, Inf), (0.0, 1.0), (0.0, Inf))
+
+    d = reparameterise(NegativeBinomial; mean = 5.0, dispersion = 2.0)
+    @test parameter_support(d) == ((0.0, Inf), (0.0, Inf))
+    @test (@inferred parameter_support(d)) isa
+        NTuple{2, Tuple{Float64, Float64}}
+end
