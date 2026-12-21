@@ -64,3 +64,26 @@ end
     rev = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
     @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
 end
+
+# A GLM whose sparse X depends on a parameter: Enzyme reverse mode cannot add
+# into a sparse shadow of X, so it raises a clear error rather than returning a
+# zero derivative for X. Forward mode differentiates it.
+@testitem "GLM with an active sparse X under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using SparseArrays: sparse
+    using ReparameterisedDistributions: GLMDistribution
+    f(θ) = ADFixtures.logpdf(
+        GLMDistribution(
+            ADFixtures.Poisson, sparse(ADFixtures._GLM_X .* [1.0 θ[4]]),
+            θ[1:2]; intercept = θ[3]
+        ),
+        ADFixtures._GLM_COUNTS
+    )
+    θ = [0.3, -0.2, 0.5, 1.5]
+    ref = DifferentiationInterface.gradient(f, ADTypes.AutoForwardDiff(), θ)
+    fwd = ADTypes.AutoEnzyme(mode = Enzyme.Forward)
+    @test DifferentiationInterface.gradient(f, fwd, θ) ≈ ref
+    rev = ADTypes.AutoEnzyme(mode = Enzyme.Reverse)
+    @test_throws ArgumentError DifferentiationInterface.gradient(f, rev, θ)
+end

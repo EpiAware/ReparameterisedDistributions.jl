@@ -154,12 +154,20 @@ end
 
 # --- The linear predictor ----------------------------------------------------
 
+# The covariates, wrapped so the Enzyme extension can give the linear predictor
+# a rule. A sparse `X` is passed by reference, and Enzyme needs runtime activity
+# to differentiate the call that copies it unless the call has a rule.
+struct _Data{A}
+    data::A
+end
+
 function _linear_predictor(d::GLMDistribution)
     return _linear_predictor(d.X, d.beta, d.intercept, d.offset)
 end
 function _linear_predictor(X, beta, intercept, offset)
     return _add_offset(X * beta .+ intercept, offset)
 end
+_linear_predictor(X::_Data, args...) = _linear_predictor(X.data, args...)
 _add_offset(eta, ::Nothing) = eta
 _add_offset(eta, offset) = eta .+ offset
 
@@ -220,17 +228,10 @@ function _logpdf(
     )
 end
 
-# The covariates, wrapped as data. The Enzyme extension marks this type as
-# never differentiable, so Enzyme without runtime activity accepts covariates
-# that are passed by reference, such as a sparse matrix.
-struct _Data{A}
-    data::A
-end
-
 function _glm_logpdf(
         ::Type{D}, link, X::_Data, beta, intercept, offset, o, y
     ) where {D}
-    eta = _linear_predictor(X.data, beta, intercept, offset)
+    eta = _linear_predictor(X, beta, intercept, offset)
     return _glm_loglik(D, link, y, eta, o)
 end
 

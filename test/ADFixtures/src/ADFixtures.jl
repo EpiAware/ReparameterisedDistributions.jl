@@ -54,6 +54,14 @@ module ADFixtures
 
     _glm_poisson(θ, X, y) = logpdf(_glm(Poisson, X, θ), y)
     const _GLM_OFFSET = [0.1, -0.2, 0.0, 0.3, -0.1]
+    # Covariates that depend on a parameter: the second column of X is scaled
+    # by θ[4], so the gradient must reach X itself.
+    function _glm_poisson_active_x(θ, X, y)
+        d = GLMDistribution(
+            Poisson, X .* [1.0 θ[4]], θ[1:2]; intercept = θ[3]
+        )
+        return logpdf(d, y)
+    end
     function _glm_poisson_offset(θ, X, y, offset)
         return logpdf(_glm(Poisson, X, θ; offset), y)
     end
@@ -298,6 +306,11 @@ module ADFixtures
                 "GLM Poisson log loglik with sparse X", _glm_poisson,
                 [0.3, -0.2, 0.5],
                 (Constant(sparse(_GLM_X)), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM Poisson log loglik with X depending on a parameter",
+                _glm_poisson_active_x, [0.3, -0.2, 0.5, 1.5],
+                (Constant(_GLM_X), Constant(_GLM_COUNTS)),
             ),
             (
                 "GLM NegativeBinomial log loglik", _glm_negbin,

@@ -9,17 +9,14 @@
 module ReparameterisedDistributionsEnzymeExt
 
 using ReparameterisedDistributions: _solve_moment_equation, _Data,
-    _poisson_log,
+    _linear_predictor, _poisson_log,
     _poisson_log_grad, _negbin_log, _negbin_log_grad, _normal_id,
     _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad
-using Enzyme: Enzyme, Active, Annotation, Const
-using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, RevConfigWidth,
-    needs_primal
+using Enzyme: Enzyme, Active, Annotation, BatchDuplicated, Const, Duplicated
+using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, FwdConfigWidth,
+    RevConfigWidth, needs_primal, needs_shadow
 
 EnzymeRules.inactive(::typeof(_solve_moment_equation), args...) = nothing
-
-# A GLM's covariates are data: never differentiated.
-EnzymeRules.inactive_type(::Type{<:_Data}) = true
 
 # Reverse rules for the fused GLM kernels (src/glm.jl). The augmented primal
 # runs each kernel's `_grad` companion and keeps the derivatives on the tape;
@@ -97,6 +94,92 @@ function EnzymeRules.reverse(
     _accumulate!(eta, d, g)
     _accumulate!(y, d, g_y)
     return (nothing, nothing, _scalar(sd, d, g_sd))
+end
+
+# The GLM linear predictor `eta = X * beta .+ intercept .+ offset`, with `X`
+# wrapped as `_Data`. A sparse `X` is passed by reference, and Enzyme needs
+# runtime activity to differentiate the call that copies it unless the call has
+# a rule. These rules handle a constant `X` and an active one alike.
+
+_data(x::_Data) = x.data
+
+# The tangents of an argument as a tuple of `N`, one per batch lane, with
+# `nothing` for a constant.
+_lanes(::Const, ::Val{N}) where {N} = ntuple(_ -> nothing, Val(N))
+_lanes(x, ::Val{1}) = (x.dval,)
+_lanes(x, ::Val{N}) where {N} = x.dval
+
+# The tangent of `eta` in one forward lane.
+function _eta_tangent(X, beta, dX, dbeta, dintercept, doffset, n)
+    deta = zeros(promote_type(eltype(_data(X)), eltype(beta)), n)
+    dbeta === nothing || (deta .+= _data(X) * dbeta)
+    dX === nothing || (deta .+= _data(dX) * beta)
+    dintercept === nothing || (deta .+= dintercept)
+    doffset === nothing || (deta .+= doffset)
+    return deta
+end
+
+function EnzymeRules.forward(
+        config::FwdConfigWidth{N}, ::Const{typeof(_linear_predictor)},
+        ::Type, X::Annotation{<:_Data}, beta::Annotation,
+        intercept::Annotation, offset::Annotation
+    ) where {N}
+    eta = _linear_predictor(X.val, beta.val, intercept.val, offset.val)
+    needs_shadow(config) || return needs_primal(config) ? eta : nothing
+    lanes = map(
+        _lanes(X, Val(N)), _lanes(beta, Val(N)), _lanes(intercept, Val(N)),
+        _lanes(offset, Val(N))
+    ) do dX, dbeta, dintercept, doffset
+        _eta_tangent(
+            X.val, beta.val, dX, dbeta, dintercept, doffset, length(eta)
+        )
+    end
+    shadow = N == 1 ? only(lanes) : lanes
+    needs_primal(config) || return shadow
+    return N == 1 ? Duplicated(eta, shadow) : BatchDuplicated(eta, shadow)
+end
+
+function EnzymeRules.augmented_primal(
+        config::RevConfigWidth{1}, ::Const{typeof(_linear_predictor)},
+        ::Type, X::Annotation{<:_Data}, beta::Annotation,
+        intercept::Annotation, offset::Annotation
+    )
+    eta = _linear_predictor(X.val, beta.val, intercept.val, offset.val)
+    deta = zero(eta)
+    return AugmentedReturn(
+        needs_primal(config) ? eta : nothing,
+        needs_shadow(config) ? deta : nothing, deta
+    )
+end
+
+# Add `deta * beta'` into the shadow of an active `X`. Only a dense `X` can be
+# active in reverse mode: a structured one, such as a sparse matrix, would need
+# the outer product on its own stored entries.
+function _add_outer!(dX::DenseMatrix, deta, beta)
+    dX .+= deta * beta'
+    return nothing
+end
+function _add_outer!(dX, deta, beta)
+    throw(
+        ArgumentError(
+            "Enzyme reverse mode can differentiate a GLMDistribution with " *
+                "respect to X only when X is a dense Matrix; got a " *
+                "$(typeof(dX))"
+        )
+    )
+end
+
+function EnzymeRules.reverse(
+        ::RevConfigWidth{1}, ::Const{typeof(_linear_predictor)}, ::Type,
+        deta, X::Annotation{<:_Data}, beta::Annotation,
+        intercept::Annotation, offset::Annotation
+    )
+    beta isa Const || (beta.dval .+= _data(X.val)' * deta)
+    X isa Const || _add_outer!(_data(X.dval), deta, beta.val)
+    offset isa Const || (offset.dval .+= deta)
+    d_intercept = intercept isa Active ? sum(deta) : nothing
+    fill!(deta, 0)
+    return (nothing, nothing, d_intercept, nothing)
 end
 
 end
