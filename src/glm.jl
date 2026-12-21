@@ -12,46 +12,35 @@
 
 @doc raw"""
 
-A generalised linear model likelihood: a distribution over the observation
-vector `y`, with the covariates `X` held as data.
+A GLM likelihood: the distribution of the observation vector `y`, given the
+covariates `X`.
 
-The linear predictor is `eta = intercept .+ X * beta .+ offset`, and each
-observation `y[i]` follows `family` with mean `linkinv(eta[i])`. The family's
-other parameters are given by name and shared by every observation:
-`dispersion` for `NegativeBinomial`, on the same mean and dispersion convention
-as `reparameterise(NegativeBinomial; mean, dispersion)`, and `sd` for `Normal`.
+Each `y[i]` follows `family` with mean `linkinv(intercept + X[i, :]' * beta +
+offset[i])` and the family's other parameters, such as `dispersion` for
+`NegativeBinomial` (as in `reparameterise(NegativeBinomial; mean,
+dispersion)`) or `sd` for `Normal`.
 
 `Poisson` and `NegativeBinomial` with the log link, `Normal` with the identity
-link and `Bernoulli` with the logit link have a fused log-density, written from
-the published formulas of Stan's `poisson_log_glm`, `neg_binomial_2_log_glm`,
-`normal_id_glm` and `bernoulli_logit_glm` functions.
-Any other family that is registered by `:mean` (for example `Gamma` by `mean`
-and `shape`) sums the log-density of each observation instead.
-
-An observation outside the family's support, or a non-positive `dispersion` or
-`sd`, gives a log-density of `-Inf`.
+link and `Bernoulli` with the logit link are fast. They follow Stan's
+`poisson_log_glm`, `neg_binomial_2_log_glm`, `normal_id_glm` and
+`bernoulli_logit_glm`. Any other family registered by `mean`, such as `Gamma`
+by `mean` and `shape`, also works.
 
 # Arguments
 - `family`: the observation family, such as `Poisson`.
-- `X`: the covariates, one row per observation; any `AbstractMatrix`,
-  sparse matrices included.
+- `X`: the covariates, one row per observation; a sparse matrix works too.
 - `beta`: the coefficients, one per column of `X`.
 
 # Keyword arguments
-- `link`: `log`, `identity` or `logit`. Defaults to `log` for `Poisson` and
-  `NegativeBinomial`, `identity` for `Normal` and `logit` for `Bernoulli`, and
-  must be given for any other family.
-- `intercept`: added to every linear predictor; `0` by default.
-- `offset`: a vector added to the linear predictor, or `nothing` (the default).
+- `link`: `log`, `identity` or `logit`; the usual link by default for the four
+  fast families, and required for any other.
+- `intercept`: `0` by default.
+- `offset`: a vector added to each linear predictor, or `nothing`.
 - the family's other parameters, by name.
 
 # Fields
-- `X`: the covariates.
-- `beta`: the coefficients.
-- `intercept`: the intercept.
-- `offset`: the offset, or `nothing`.
-- `link`: the link function.
-- `others`: the family's other parameters, as a `NamedTuple`.
+- `X`, `beta`, `intercept`, `offset`, `link`: as above.
+- `others`: the family's other parameters.
 
 # Examples
 ```jldoctest
@@ -59,29 +48,16 @@ julia> using ReparameterisedDistributions, Distributions
 
 julia> using ReparameterisedDistributions: GLMDistribution
 
-julia> X = [1.0 0.5; 1.0 -0.5; 1.0 0.0];
-
-julia> d = GLMDistribution(NegativeBinomial, X, [1.0, 0.3]; dispersion = 5.0);
+julia> d = GLMDistribution(Poisson, [0.5; -0.5;;], [0.3]; intercept = 1.0);
 
 julia> round.(mean(d); digits = 3)
-3-element Vector{Float64}:
+2-element Vector{Float64}:
  3.158
  2.34
- 2.718
-
-julia> y = [3, 2, 4];
-
-julia> each = [
-           reparameterise(NegativeBinomial; mean = m, dispersion = 5.0)
-           for m in mean(d)
-       ];
-
-julia> logpdf(d, y) ≈ sum(logpdf.(each, y))
-true
 ```
 
 # See also
-- [`reparameterise`](@ref): the family parameterisation the generic path uses.
+- [`reparameterise`](@ref): how the other families are parameterised.
 """
 struct GLMDistribution{
         D, L, M <: AbstractMatrix, B <: AbstractVector, T <: Real, O,
