@@ -87,3 +87,30 @@ end
     rev = ADTypes.AutoEnzyme(mode = Enzyme.Reverse)
     @test_throws ArgumentError DifferentiationInterface.gradient(f, rev, θ)
 end
+
+# The fixtures differentiate every parameter at once and use the result. These
+# cover the other two ways Enzyme calls the GLM rules: one forward direction,
+# and a log-density that is computed but does not affect the gradient.
+@testitem "GLM, one direction or unused value, under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    fwd = ADTypes.AutoEnzyme(mode = Enzyme.Forward)
+    rev = ADTypes.AutoEnzyme(mode = Enzyme.Reverse)
+    glms = filter(s -> startswith(s.name, "GLM"), ADFixtures.scenarios())
+    @test !isempty(glms)
+    @testset "$(s.name)" for s in glms
+        f, θ, contexts = s.f, s.x, s.contexts
+        v = collect(range(1.0, -2.0; length = length(θ)))
+        ref = DifferentiationInterface.gradient(
+            f, ADTypes.AutoForwardDiff(), θ, contexts...
+        )
+        dir = DifferentiationInterface.pushforward(
+            f, fwd, θ, (v,), contexts...
+        )
+        @test only(dir) ≈ sum(ref .* v)
+        unused(θ, c...) = f(θ, c...) > -Inf ? sum(abs2, θ) : zero(eltype(θ))
+        @test DifferentiationInterface.gradient(
+            unused, rev, θ, contexts...
+        ) ≈ 2 .* θ
+    end
+end

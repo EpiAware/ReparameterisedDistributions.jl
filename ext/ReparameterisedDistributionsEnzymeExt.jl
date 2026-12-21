@@ -33,8 +33,9 @@ _accumulate!(x, d, g) = (x.dval .+= d .* g; nothing)
 _scalar(::Active, d, g) = d * g
 _scalar(::Annotation, d, g) = nothing
 
+# The incoming adjoint: zero when the kernel's value is not differentiated.
 _adjoint(dret::Active) = dret.val
-_adjoint(::Type{<:Const}) = nothing
+_adjoint(::Type{<:Const}) = false
 
 for (f, fg) in (
         (_poisson_log, _poisson_log_grad),
@@ -51,8 +52,7 @@ for (f, fg) in (
             ::RevConfigWidth{1}, ::Const{typeof($f)}, dret, g,
             y::Annotation, eta::Annotation
         )
-        d = _adjoint(dret)
-        d === nothing || _accumulate!(eta, d, g)
+        _accumulate!(eta, _adjoint(dret), g)
         return (nothing, nothing)
     end
 end
@@ -71,7 +71,6 @@ function EnzymeRules.reverse(
     )
     g, g_phi = tape
     d = _adjoint(dret)
-    d === nothing && return (nothing, nothing, nothing)
     _accumulate!(eta, d, g)
     return (nothing, nothing, _scalar(phi, d, g_phi))
 end
@@ -90,7 +89,6 @@ function EnzymeRules.reverse(
     )
     g, g_y, g_sd = tape
     d = _adjoint(dret)
-    d === nothing && return (nothing, nothing, nothing)
     _accumulate!(eta, d, g)
     _accumulate!(y, d, g_y)
     return (nothing, nothing, _scalar(sd, d, g_sd))
@@ -105,6 +103,7 @@ _data(x::_Data) = x.data
 
 # The tangents of an argument as a tuple of `N`, one per batch lane, with
 # `nothing` for a constant.
+_lanes(::Const, ::Val{1}) = (nothing,)
 _lanes(::Const, ::Val{N}) where {N} = ntuple(_ -> nothing, Val(N))
 _lanes(x, ::Val{1}) = (x.dval,)
 _lanes(x, ::Val{N}) where {N} = x.dval
