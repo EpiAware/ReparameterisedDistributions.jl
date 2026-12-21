@@ -1,11 +1,18 @@
 [deps]
+ADFixtures = "38d65565-7409-4a25-8dde-f48d00d9209f"
 BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
+DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
+Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 ReparameterisedDistributions = "7cd6e41d-e337-45a7-b8fc-acb99a44bf42"
+Roots = "f2b01f46-fcfa-551c-844a-d8ac1e96c665"
 
 [sources]
+ADFixtures = {path = "../test/ADFixtures"}
 ReparameterisedDistributions = {path = ".."}
 
 [compat]
 BenchmarkTools = "1"
+Distributions = "0.25"
 EpiAwarePackageTools = "0.5.3"
+Roots = "2.2, 3"
