@@ -22,3 +22,7 @@ public solve_moment, test_reparameterisation
 # rather than exported: unlike `reparameterise`, `rescale` and `native`,
 # these are not names an ordinary caller types directly.
 public to_native, valid_moments
+
+# The GLM likelihood type. There is no verb: a GLM is built with its type, as
+# `GLMDistribution(family, X, beta; ...)`.
+public GLMDistribution

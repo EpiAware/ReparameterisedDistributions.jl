@@ -102,6 +102,28 @@ parameters.
 Naming one that is not registered for `d`'s family raises a `DomainError`
 rather than applying the factor under different semantics.
 
+## GLM likelihoods
+
+A count often depends on covariates through a log link: the mean of each observation is `exp(intercept + X * beta)`.
+`GLMDistribution` is the distribution of the whole observation vector, with the covariates `X` held as data.
+It can sit on the left of `~` in a Turing model, so `beta`, the intercept and the dispersion can be sampled.
+
+```@example getting-started
+using ReparameterisedDistributions: GLMDistribution
+
+X = [0.5; -0.5; 0.0; 1.0;;]
+glm = GLMDistribution(
+    NegativeBinomial, X, [0.3]; intercept = 1.0, dispersion = 5.0
+)
+
+(mean(glm), logpdf(glm, [3, 2, 4, 5]))
+```
+
+The NegativeBinomial is on the same mean and dispersion convention as `reparameterise(NegativeBinomial; mean, dispersion)`.
+Poisson and NegativeBinomial with the log link, Normal with the identity link and Bernoulli with the logit link have a fused log-density, written from the formulas of Stan's GLM functions.
+Any other family registered by `mean`, such as `Gamma` by `mean` and `shape`, sums the log-density of each observation, and needs its `link` given.
+`X` can be any matrix, a sparse one included, and `offset` adds a known term to each linear predictor.
+
 ## Learning more
 
 - Work through [Priors on moments](@ref priors-on-moments) to see what a
