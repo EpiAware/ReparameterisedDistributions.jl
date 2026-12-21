@@ -197,30 +197,40 @@ function _rand!(
 end
 
 # The log-density reads the struct's fields straight away and passes them on as
-# separate arguments, so the struct, which holds constant data beside active
-# coefficients, is not passed into the differentiated code. Enzyme needs runtime
-# activity to differentiate through a struct like that.
-function logpdf(d::GLMDistribution, y::AbstractVector{<:Real})
+# separate arguments, with `X` wrapped as data, so the struct, which holds
+# constant data beside active coefficients, is not passed into the
+# differentiated code. Enzyme needs runtime activity to differentiate through a
+# struct like that.
+function logpdf(d::GLMDistribution{D}, y::AbstractVector{<:Real}) where {D}
     length(y) == length(d) || throw(
         DimensionMismatch(
             "y has $(length(y)) observations but X has $(length(d)) rows"
         )
     )
-    return _logpdf(d, y)
+    return _glm_logpdf(
+        D, d.link, _Data(d.X), d.beta, d.intercept, d.offset, d.others, y
+    )
 end
 
 function _logpdf(
         d::GLMDistribution{D}, y::AbstractVector{<:Real}
     ) where {D}
     return _glm_logpdf(
-        D, d.link, d.X, d.beta, d.intercept, d.offset, d.others, y
+        D, d.link, _Data(d.X), d.beta, d.intercept, d.offset, d.others, y
     )
 end
 
+# The covariates, wrapped as data. The Enzyme extension marks this type as
+# never differentiable, so Enzyme without runtime activity accepts covariates
+# that are passed by reference, such as a sparse matrix.
+struct _Data{A}
+    data::A
+end
+
 function _glm_logpdf(
-        ::Type{D}, link, X, beta, intercept, offset, o, y
+        ::Type{D}, link, X::_Data, beta, intercept, offset, o, y
     ) where {D}
-    eta = _linear_predictor(X, beta, intercept, offset)
+    eta = _linear_predictor(X.data, beta, intercept, offset)
     return _glm_loglik(D, link, y, eta, o)
 end
 
@@ -339,32 +349,32 @@ function _negbin_log_grad(y, eta, phi)
     return acc, g, g_phi
 end
 
-# Normal, identity link: -log(2 pi) / 2 - log(sd) - (y - eta)^2 / (2 sd^2).
+# Normal, identity link: -n * (log(2 pi) / 2 + log(sd)) - ss / (2 sd^2), with
+# ss the sum of squared residuals.
 function _normal_id(y, eta, sd)
     (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd)
-    acc = zero(_neg_inf(y, eta, sd))
-    log_norm = log(2 * oftype(float(sd), pi)) / 2 + log(sd)
-    for i in eachindex(y, eta)
-        acc += -log_norm - (y[i] - eta[i])^2 / (2 * sd^2)
+    ss = zero(_neg_inf(y, eta, sd))
+    @simd for i in eachindex(y, eta)
+        ss += abs2(y[i] - eta[i])
     end
-    return acc
+    return -length(y) * (log(2 * oftype(float(sd), pi)) / 2 + log(sd)) -
+        ss / (2 * sd^2)
 end
 
-# d/d eta = (y - eta) / sd^2 = -d/d y, and
-# d/d sd = sum(-1 / sd + (y - eta)^2 / sd^3).
+# d/d eta = (y - eta) / sd^2 = -d/d y, and d/d sd = -n / sd + ss / sd^3.
 function _normal_id_grad(y, eta, sd)
-    acc = zero(_neg_inf(y, eta, sd))
-    g = zeros(typeof(acc), length(eta))
-    g_sd = zero(acc)
-    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd), g, -g, g_sd
-    log_norm = log(2 * oftype(float(sd), pi)) / 2 + log(sd)
+    T = typeof(_neg_inf(y, eta, sd))
+    g = zeros(T, length(eta))
+    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd), g, -g, zero(T)
+    ss = zero(T)
     for (k, i) in enumerate(eachindex(y, eta))
         r = y[i] - eta[i]
-        acc += -log_norm - r^2 / (2 * sd^2)
+        ss += r^2
         g[k] = r / sd^2
-        g_sd += -1 / sd + r^2 / sd^3
     end
-    return acc, g, -g, g_sd
+    n = length(y)
+    val = -n * (log(2 * oftype(float(sd), pi)) / 2 + log(sd)) - ss / (2 * sd^2)
+    return val, g, -g, -n / sd + ss / sd^3
 end
 
 _binary(y) = y == 0 || y == 1

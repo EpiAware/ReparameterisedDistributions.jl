@@ -21,6 +21,7 @@ module ADFixtures
         InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
         SkewNormal, Weibull, censored, logpdf, cdf, mean
     using ReparameterisedDistributions: GLMDistribution, reparameterise
+    using SparseArrays: sparse
 
     export scenarios, backends, broken_scenario_names,
         backend_broken_scenarios, backend_skip_scenarios
@@ -292,6 +293,11 @@ module ADFixtures
                     Constant(_GLM_X), Constant(_GLM_COUNTS),
                     Constant(_GLM_OFFSET),
                 ),
+            ),
+            (
+                "GLM Poisson log loglik with sparse X", _glm_poisson,
+                [0.3, -0.2, 0.5],
+                (Constant(sparse(_GLM_X)), Constant(_GLM_COUNTS)),
             ),
             (
                 "GLM NegativeBinomial log loglik", _glm_negbin,

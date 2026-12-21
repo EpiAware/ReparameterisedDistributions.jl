@@ -8,7 +8,8 @@
 # ForwardDiff for a Hessian that touches a numeric (Weibull) conversion.
 module ReparameterisedDistributionsEnzymeExt
 
-using ReparameterisedDistributions: _solve_moment_equation, _poisson_log,
+using ReparameterisedDistributions: _solve_moment_equation, _Data,
+    _poisson_log,
     _poisson_log_grad, _negbin_log, _negbin_log_grad, _normal_id,
     _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad
 using Enzyme: Enzyme, Active, Annotation, Const
@@ -16,6 +17,9 @@ using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, RevConfigWidth,
     needs_primal
 
 EnzymeRules.inactive(::typeof(_solve_moment_equation), args...) = nothing
+
+# A GLM's covariates are data: never differentiated.
+EnzymeRules.inactive_type(::Type{<:_Data}) = true
 
 # Reverse rules for the fused GLM kernels (src/glm.jl). The augmented primal
 # runs each kernel's `_grad` companion and keeps the derivatives on the tape;
