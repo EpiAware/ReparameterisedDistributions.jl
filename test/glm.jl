@@ -148,3 +148,18 @@ end
     @test err isa DimensionMismatch
     @test occursin("observations", sprint(showerror, err))
 end
+
+@testitem "GLM other links use the per-observation sum" setup = [GLMData] begin
+    # The four fast families with a link other than their usual one sum each
+    # observation's log-density, and a mean outside the family's range gives
+    # -Inf.
+    Xp = abs.(X) ./ 4
+    normal = GLMDistribution(Normal, Xp, beta; link = log, sd = 0.7)
+    y = randn(rng, n)
+    @test logpdf(normal, y) ≈ sum(logpdf.(Normal.(mean(normal), 0.7), y))
+    bern = GLMDistribution(Bernoulli, -Xp, abs.(beta); link = log)
+    yb = rand(rng, 0:1, n)
+    @test logpdf(bern, yb) ≈ sum(logpdf.(Bernoulli.(mean(bern)), yb))
+    @test logpdf(GLMDistribution(Bernoulli, Xp, abs.(beta); link = log), yb) ==
+        -Inf
+end
