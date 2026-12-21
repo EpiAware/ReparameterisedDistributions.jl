@@ -52,6 +52,10 @@ module ADFixtures
     end
 
     _glm_poisson(θ, X, y) = logpdf(_glm(Poisson, X, θ), y)
+    const _GLM_OFFSET = [0.1, -0.2, 0.0, 0.3, -0.1]
+    function _glm_poisson_offset(θ, X, y, offset)
+        return logpdf(_glm(Poisson, X, θ; offset), y)
+    end
     function _glm_negbin(θ, X, y)
         return logpdf(_glm(NegativeBinomial, X, θ; dispersion = θ[4]), y)
     end
@@ -280,6 +284,14 @@ module ADFixtures
             (
                 "GLM Poisson log loglik", _glm_poisson, [0.3, -0.2, 0.5],
                 (Constant(_GLM_X), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM Poisson log loglik with offset", _glm_poisson_offset,
+                [0.3, -0.2, 0.5],
+                (
+                    Constant(_GLM_X), Constant(_GLM_COUNTS),
+                    Constant(_GLM_OFFSET),
+                ),
             ),
             (
                 "GLM NegativeBinomial log loglik", _glm_negbin,

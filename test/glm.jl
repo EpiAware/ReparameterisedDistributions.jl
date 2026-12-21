@@ -127,3 +127,24 @@ end
     @test sprint(show, GLMDistribution(Poisson, X, beta)) ==
         "GLMDistribution{Poisson}(n = 30, p = 3, link = log)"
 end
+
+@testitem "GLM fused kernels stay finite at extreme eta" setup = [GLMData] begin
+    # The per-observation laws round the mean to 0 or 1 here, where
+    # Distributions gives -Inf; the fused kernels work on eta directly.
+    X1 = ones(2, 1)
+    @test logpdf(GLMDistribution(Bernoulli, X1, [40.0]), [0, 1]) ≈ -40.0
+    @test logpdf(GLMDistribution(Bernoulli, X1, [-40.0]), [1, 0]) ≈ -40.0
+    nb = GLMDistribution(NegativeBinomial, X1, [-40.0]; dispersion = 2.0)
+    @test isfinite(logpdf(nb, [0, 1]))
+end
+
+@testitem "GLM wrong-length y" setup = [GLMData] begin
+    d = GLMDistribution(Poisson, X, beta)
+    err = try
+        logpdf(d, zeros(Int, n - 1))
+    catch e
+        e
+    end
+    @test err isa DimensionMismatch
+    @test occursin("observations", sprint(showerror, err))
+end

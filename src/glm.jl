@@ -155,7 +155,10 @@ end
 # --- The linear predictor ----------------------------------------------------
 
 function _linear_predictor(d::GLMDistribution)
-    return _add_offset(d.X * d.beta .+ d.intercept, d.offset)
+    return _linear_predictor(d.X, d.beta, d.intercept, d.offset)
+end
+function _linear_predictor(X, beta, intercept, offset)
+    return _add_offset(X * beta .+ intercept, offset)
 end
 _add_offset(eta, ::Nothing) = eta
 _add_offset(eta, offset) = eta .+ offset
@@ -193,8 +196,32 @@ function _rand!(
     return x
 end
 
-function _logpdf(d::GLMDistribution{D}, y::AbstractVector{<:Real}) where {D}
-    return _glm_loglik(D, d.link, y, _linear_predictor(d), d.others)
+# The log-density reads the struct's fields straight away and passes them on as
+# separate arguments, so the struct, which holds constant data beside active
+# coefficients, is not passed into the differentiated code. Enzyme needs runtime
+# activity to differentiate through a struct like that.
+function logpdf(d::GLMDistribution, y::AbstractVector{<:Real})
+    length(y) == length(d) || throw(
+        DimensionMismatch(
+            "y has $(length(y)) observations but X has $(length(d)) rows"
+        )
+    )
+    return _logpdf(d, y)
+end
+
+function _logpdf(
+        d::GLMDistribution{D}, y::AbstractVector{<:Real}
+    ) where {D}
+    return _glm_logpdf(
+        D, d.link, d.X, d.beta, d.intercept, d.offset, d.others, y
+    )
+end
+
+function _glm_logpdf(
+        ::Type{D}, link, X, beta, intercept, offset, o, y
+    ) where {D}
+    eta = _linear_predictor(X, beta, intercept, offset)
+    return _glm_loglik(D, link, y, eta, o)
 end
 
 function Base.show(io::IO, d::GLMDistribution{D}) where {D}
