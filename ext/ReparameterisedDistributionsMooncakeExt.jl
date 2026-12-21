@@ -13,11 +13,28 @@
 # (Weibull) conversion.
 module ReparameterisedDistributionsMooncakeExt
 
-using ReparameterisedDistributions: _solve_moment_equation
+using ReparameterisedDistributions: _solve_moment_equation, _poisson_log,
+    _negbin_log, _normal_id, _bernoulli_logit
 using Mooncake: Mooncake
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_solve_moment_equation), Any, Real, Real,
+}
+
+# The fused GLM kernels (src/glm.jl) take their ChainRules reverse rules (see
+# ReparameterisedDistributionsChainRulesCoreExt), which read the derivatives
+# off each kernel's `_grad` companion. Forward mode differentiates the kernel.
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_poisson_log), AbstractVector{<:Real}, Vector{Float64},
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_bernoulli_logit), AbstractVector{<:Real}, Vector{Float64},
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_negbin_log), AbstractVector{<:Real}, Vector{Float64}, Float64,
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_normal_id), Vector{Float64}, Vector{Float64}, Float64,
 }
 
 end

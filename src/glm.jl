@@ -229,10 +229,16 @@ function Base.show(io::IO, d::GLMDistribution{D}) where {D}
 end
 
 # --- Log-likelihood kernels -------------------------------------------------
+#
+# Each fused kernel is a plain function of the observations, the linear
+# predictor and the family's other parameter, and has a `_grad` companion that
+# returns the log-density with its derivatives in one pass. The AD extensions
+# turn the companions into rules, so reverse mode never differentiates
+# `loggamma` or `digamma` itself; forward mode differentiates the kernel.
 
 # A non-finite answer of the kernels' own type, for an invalid point.
-function _neg_inf(y, eta, o)
-    T = promote_type(float(eltype(y)), eltype(eta), map(typeof, values(o))...)
+function _neg_inf(y, eta, pars...)
+    T = promote_type(float(eltype(y)), eltype(eta), map(typeof, pars)...)
     return convert(T, -Inf)
 end
 
@@ -247,32 +253,58 @@ _valid_mean(::Type, mu) = true
 
 # Any family and link: the sum of each observation's log-density.
 function _glm_loglik(::Type{D}, link, y, eta, o) where {D}
-    acc = zero(_neg_inf(y, eta, o))
+    acc = zero(_neg_inf(y, eta, values(o)...))
     for i in eachindex(y, eta)
         mu = _linkinv(link, eta[i])
-        _valid_mean(D, mu) || return _neg_inf(y, eta, o)
+        _valid_mean(D, mu) || return _neg_inf(y, eta, values(o)...)
         acc += logpdf(_observation(D, mu, o), y[i])
     end
     return acc
 end
 
-# Poisson, log link: y * eta - exp(eta) - log(y!).
 function _glm_loglik(::Type{<:Poisson}, ::typeof(log), y, eta, o)
-    all(_count, y) || return _neg_inf(y, eta, o)
-    acc = zero(_neg_inf(y, eta, o))
+    return _poisson_log(y, eta)
+end
+function _glm_loglik(::Type{<:NegativeBinomial}, ::typeof(log), y, eta, o)
+    return _negbin_log(y, eta, o.dispersion)
+end
+function _glm_loglik(::Type{<:Normal}, ::typeof(identity), y, eta, o)
+    return _normal_id(y, eta, o.sd)
+end
+function _glm_loglik(::Type{<:Bernoulli}, ::typeof(logit), y, eta, o)
+    return _bernoulli_logit(y, eta)
+end
+
+# Poisson, log link: y * eta - exp(eta) - log(y!).
+function _poisson_log(y, eta)
+    all(_count, y) || return _neg_inf(y, eta)
+    acc = zero(_neg_inf(y, eta))
     for i in eachindex(y, eta)
         acc += y[i] * eta[i] - exp(eta[i]) - loggamma(y[i] + 1)
     end
     return acc
 end
 
+# d/d eta = y - exp(eta).
+function _poisson_log_grad(y, eta)
+    acc = zero(_neg_inf(y, eta))
+    g = zeros(typeof(acc), length(eta))
+    all(_count, y) || return _neg_inf(y, eta), g
+    for (k, i) in enumerate(eachindex(y, eta))
+        mu = exp(eta[i])
+        acc += y[i] * eta[i] - mu - loggamma(y[i] + 1)
+        g[k] = y[i] - mu
+    end
+    return acc, g
+end
+
 # NegativeBinomial by mean exp(eta) and dispersion phi, log link:
 # lgamma(y + phi) - lgamma(y + 1) - lgamma(phi) + phi * log(phi)
 #   + y * eta - (y + phi) * log(exp(eta) + phi).
-function _glm_loglik(::Type{<:NegativeBinomial}, ::typeof(log), y, eta, o)
-    phi = o.dispersion
-    (isfinite(phi) && phi > 0 && all(_count, y)) || return _neg_inf(y, eta, o)
-    acc = zero(_neg_inf(y, eta, o))
+function _negbin_log(y, eta, phi)
+    (isfinite(phi) && phi > 0 && all(_count, y)) ||
+        return _neg_inf(y, eta, phi)
+    acc = zero(_neg_inf(y, eta, phi))
     log_phi = log(phi)
     for i in eachindex(y, eta)
         acc += loggamma(y[i] + phi) - loggamma(y[i] + 1) - loggamma(phi) +
@@ -282,11 +314,32 @@ function _glm_loglik(::Type{<:NegativeBinomial}, ::typeof(log), y, eta, o)
     return acc
 end
 
+# With w = exp(eta) / (exp(eta) + phi) and r = (y + phi) / (exp(eta) + phi):
+# d/d eta = y - (y + phi) * w, and
+# d/d phi = digamma(y + phi) - digamma(phi) + log(phi) + 1
+#   - log(exp(eta) + phi) - r.
+function _negbin_log_grad(y, eta, phi)
+    acc = zero(_neg_inf(y, eta, phi))
+    g = zeros(typeof(acc), length(eta))
+    g_phi = zero(acc)
+    (isfinite(phi) && phi > 0 && all(_count, y)) ||
+        return _neg_inf(y, eta, phi), g, g_phi
+    log_phi = log(phi)
+    for (k, i) in enumerate(eachindex(y, eta))
+        log_den = logaddexp(eta[i], log_phi)
+        acc += loggamma(y[i] + phi) - loggamma(y[i] + 1) - loggamma(phi) +
+            phi * log_phi + y[i] * eta[i] - (y[i] + phi) * log_den
+        g[k] = y[i] - (y[i] + phi) * exp(eta[i] - log_den)
+        g_phi += digamma(y[i] + phi) - digamma(phi) + log_phi + 1 - log_den -
+            (y[i] + phi) * exp(-log_den)
+    end
+    return acc, g, g_phi
+end
+
 # Normal, identity link: -log(2 pi) / 2 - log(sd) - (y - eta)^2 / (2 sd^2).
-function _glm_loglik(::Type{<:Normal}, ::typeof(identity), y, eta, o)
-    sd = o.sd
-    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, o)
-    acc = zero(_neg_inf(y, eta, o))
+function _normal_id(y, eta, sd)
+    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd)
+    acc = zero(_neg_inf(y, eta, sd))
     log_norm = log(2 * oftype(float(sd), pi)) / 2 + log(sd)
     for i in eachindex(y, eta)
         acc += -log_norm - (y[i] - eta[i])^2 / (2 * sd^2)
@@ -294,12 +347,43 @@ function _glm_loglik(::Type{<:Normal}, ::typeof(identity), y, eta, o)
     return acc
 end
 
+# d/d eta = (y - eta) / sd^2 = -d/d y, and
+# d/d sd = sum(-1 / sd + (y - eta)^2 / sd^3).
+function _normal_id_grad(y, eta, sd)
+    acc = zero(_neg_inf(y, eta, sd))
+    g = zeros(typeof(acc), length(eta))
+    g_sd = zero(acc)
+    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd), g, -g, g_sd
+    log_norm = log(2 * oftype(float(sd), pi)) / 2 + log(sd)
+    for (k, i) in enumerate(eachindex(y, eta))
+        r = y[i] - eta[i]
+        acc += -log_norm - r^2 / (2 * sd^2)
+        g[k] = r / sd^2
+        g_sd += -1 / sd + r^2 / sd^3
+    end
+    return acc, g, -g, g_sd
+end
+
+_binary(y) = y == 0 || y == 1
+
 # Bernoulli, logit link: y * eta - log(1 + exp(eta)).
-function _glm_loglik(::Type{<:Bernoulli}, ::typeof(logit), y, eta, o)
-    all(v -> v == 0 || v == 1, y) || return _neg_inf(y, eta, o)
-    acc = zero(_neg_inf(y, eta, o))
+function _bernoulli_logit(y, eta)
+    all(_binary, y) || return _neg_inf(y, eta)
+    acc = zero(_neg_inf(y, eta))
     for i in eachindex(y, eta)
         acc += y[i] * eta[i] - log1pexp(eta[i])
     end
     return acc
+end
+
+# d/d eta = y - logistic(eta).
+function _bernoulli_logit_grad(y, eta)
+    acc = zero(_neg_inf(y, eta))
+    g = zeros(typeof(acc), length(eta))
+    all(_binary, y) || return _neg_inf(y, eta), g
+    for (k, i) in enumerate(eachindex(y, eta))
+        acc += y[i] * eta[i] - log1pexp(eta[i])
+        g[k] = y[i] - logistic(eta[i])
+    end
+    return acc, g
 end
