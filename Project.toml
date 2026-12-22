@@ -14,12 +14,14 @@ SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 [weakdeps]
 Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
+ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 Roots = "f2b01f46-fcfa-551c-844a-d8ac1e96c665"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [extensions]
 ReparameterisedDistributionsEnzymeExt = "Enzyme"
 ReparameterisedDistributionsMooncakeExt = "Mooncake"
+ReparameterisedDistributionsReverseDiffExt = "ReverseDiff"
 ReparameterisedDistributionsRootsExt = "Roots"
 ReparameterisedDistributionsTestExt = "Test"
 
@@ -31,6 +33,7 @@ EpiAwareADTools = "0.2.4"
 LogExpFunctions = "0.3, 1"
 Mooncake = "0.5"
 Random = "1"
+ReverseDiff = "1"
 Roots = "2.2, 3"
 SpecialFunctions = "2"
 Test = "1"
