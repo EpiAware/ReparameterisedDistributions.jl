@@ -293,14 +293,28 @@ end
 # `digamma` is increasing and `1 + 2u > 1 + u` for `u > 0`: the CV is a
 # strictly decreasing, bijective function of the shape, so any
 # sign-changing bracket finds the unique root safely.
+#
+# For a small `u` the two terms nearly cancel, which loses most digits in
+# Float32, so it uses the series of logΓ(1 + x) there: the terms in `u^n` are
+# (-1)^n ζ(n) (2^n - 2) / n, from n = 2.
+const _WEIBULL_SERIES = ntuple(12) do i
+    n = i + 1
+    (-1)^n * zeta(n) * (2.0^n - 2) / n
+end
+const _WEIBULL_SLOPE_SERIES = ntuple(i -> (i + 1) * _WEIBULL_SERIES[i], 12)
+
 function _weibull_residual(s, vals)
     mean, sd = vals
     u = exp(-s)
-    return loggamma(1 + 2u) - 2 * loggamma(1 + u) - log1p((sd / mean)^2)
+    log_ratio = u < 0.02 ? u^2 * evalpoly(u, oftype.(u, _WEIBULL_SERIES)) :
+        loggamma(1 + 2u) - 2 * loggamma(1 + u)
+    return log_ratio - log1p((sd / mean)^2)
 end
 
 function _weibull_deriv(s, vals)
     u = exp(-s)
+    u < 0.02 &&
+        return -u^2 * evalpoly(u, oftype.(u, _WEIBULL_SLOPE_SERIES))
     return 2u * (digamma(1 + u) - digamma(1 + 2u))
 end
 
