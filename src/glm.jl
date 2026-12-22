@@ -253,7 +253,9 @@ end
 # constant data beside active coefficients, is not passed into the
 # differentiated code. Enzyme needs runtime activity to differentiate through a
 # struct like that, and `@inline` is what keeps the struct from being built.
-@inline function logpdf(d::GLMDistribution{D}, y::AbstractVector{<:Real}) where {D}
+@inline function logpdf(
+        d::GLMDistribution{D}, y::AbstractVector{<:Real}
+    ) where {D}
     length(y) == length(d) || throw(
         DimensionMismatch(
             "y has $(length(y)) observations but X has $(length(d)) rows"
