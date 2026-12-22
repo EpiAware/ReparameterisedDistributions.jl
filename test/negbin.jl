@@ -391,3 +391,17 @@ end
         @test_throws DomainError rand(bad)
     end
 end
+
+@testitem "NegativeBinomial quantile at a large mean, near a Poisson" setup = [
+    NegBinExact,
+] begin
+    # The search starts from the Poisson's quantile, which is above the answer
+    # for some of these and below it for others.
+    for a in (0.0, 1.0e-10, 1.0e-9), m in (1.0e3, 1.0e9, 1.0e10),
+            q in (1.0e-6, 0.3, 0.5, 0.9, 1 - 1.0e-9, 1 - 1.0e-15)
+        d = by_a(m, a)
+        k = quantile(d, q)
+        @test cdf(d, k) >= q
+        @test cdf(d, k - 1) < q
+    end
+end
