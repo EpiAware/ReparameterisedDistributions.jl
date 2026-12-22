@@ -487,7 +487,14 @@ function _evaluate(
     end
 end
 
-logpdf(d::Reparameterised, x::Real) = _evaluate(logpdf, -Inf, d, x)
+# The log-density is the native one except for the Beta, whose native method
+# goes through `xlog1py`, which Enzyme differentiates wrongly.
+_log_density(d, x::Real) = logpdf(d, x)
+_log_density(d::Beta, x::Real) = logpdf_ad_safe(d, x)
+_log_density(d, x::AbstractArray) = loglikelihood(d, x)
+_log_density(d::Beta, x::AbstractArray) = sum(xi -> _log_density(d, xi), x)
+
+logpdf(d::Reparameterised, x::Real) = _evaluate(_log_density, -Inf, d, x)
 pdf(d::Reparameterised, x::Real) = _evaluate(pdf_ad_safe, 0, d, x)
 cdf(d::Reparameterised, x::Real) = _evaluate(cdf_ad_safe, 0, d, x)
 logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
@@ -573,7 +580,7 @@ function loglikelihood(
         if !_valid(D, Val(names), vals)
             return convert(promote_type(eltype(vals), float(eltype(x))), -Inf)
         end
-        return loglikelihood(to_native(D, Val(names), vals), x)
+        return _log_density(to_native(D, Val(names), vals), x)
     end
 end
 

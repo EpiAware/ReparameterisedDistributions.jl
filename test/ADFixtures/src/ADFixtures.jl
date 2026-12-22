@@ -187,6 +187,10 @@ module ADFixtures
     # `θ = [mean, sd]`. The conversion divides by `sd^2` twice over (once inside
     # `nu`, once again through `alpha`/`beta`), so this is the fragile case among
     # the new closed forms under AD.
+    _beta_vector_loglik(θ, props) = loglikelihood(
+        reparameterise(Beta; mean = θ[1], sd = θ[2], check_args = false),
+        props
+    )
     function _beta_meansd_loglik(θ, props)
         d = reparameterise(Beta; mean = θ[1], sd = θ[2], check_args = false)
         return sum(x -> logpdf(d, x), props)
@@ -338,6 +342,15 @@ module ADFixtures
             ),
             ("Gamma(mean, sd) cdf", _gamma_meansd_cdf, [8.0, 3.0], reals),
             ("Beta(mean, sd) cdf", _beta_meansd_cdf, [0.3, 0.1], props),
+            # Its native second parameter is exactly 1.
+            (
+                "Beta(mean, sd) loglik with a second parameter of 1",
+                _beta_meansd_loglik, [0.5, sqrt(1 / 12)], props,
+            ),
+            (
+                "Beta(mean, sd) vector loglik with a second parameter of 1",
+                _beta_vector_loglik, [0.5, sqrt(1 / 12)], props,
+            ),
             # Far in the upper tail, where the cdf rounds to 1.
             (
                 "Gamma(mean, sd) logccdf in the far tail", _gamma_tail,

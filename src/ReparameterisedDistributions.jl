@@ -47,7 +47,7 @@ using SpecialFunctions: digamma, loggamma, zeta
 # ensures EpiAwareADTools' Enzyme extension is loaded alongside this package).
 import EpiAwareADTools: primal_distribution
 using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, ccdf_ad_safe,
-    logccdf_ad_safe, pdf_ad_safe, primal
+    logccdf_ad_safe, logpdf_ad_safe, pdf_ad_safe, primal
 
 # Functions we extend for the wrapper.
 import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,

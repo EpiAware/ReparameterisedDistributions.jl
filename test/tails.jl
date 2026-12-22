@@ -19,6 +19,7 @@ end
     @test cquantile(first(laws), 1.0e-20) ≈ 42.48995031360908
     # The Distributions `cquantile` gives 41.6 here.
     @test cquantile(laws[2], 1.0e-20) ≈ 56.368856769914345
+    @test ccdf(first(laws), 40.0) ≈ 5.9564006026470275e-19
     # The Weibull's log survival is -(x / scale)^shape.
     w = native(laws[4])
     log_tail(x) = -(x / scale(w))^shape(w)
