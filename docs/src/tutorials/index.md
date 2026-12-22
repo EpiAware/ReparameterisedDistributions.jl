@@ -76,8 +76,9 @@ Asking for one raises.
 Its gradient stays exact under automatic differentiation.
 
 `NegativeBinomial` computes `logpdf`, `pdf`, `loglikelihood`, `mean`, `var` and `rand` from the mean and overdispersion directly.
-They stay accurate as the overdispersion tends to zero, where the distribution tends to a Poisson.
-The other methods, such as `cdf` and `quantile`, use the native parameters, which lose accuracy there.
+They stay accurate as the overdispersion falls to zero, where the distribution is the Poisson.
+The other methods, such as `cdf` and `quantile`, use the native parameters.
+Those lose accuracy close to a Poisson, and raise an error once they cannot hold the distribution at all.
 
 A family is registered with two methods, documented in [Adding a reparameterisation](@ref adding-a-reparameterisation), with the reference in [Public API](@ref public-api).
 

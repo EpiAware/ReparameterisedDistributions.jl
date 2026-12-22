@@ -243,9 +243,14 @@ function _build(
                 "invalid $(collect(cnames)) for $(D)"
             )
         )
-        _check_native(to_native(D, Val(cnames), pvals))
+        _check_conversion(D, Val(cnames), pvals)
     end
     return d
+end
+
+# A family whose density does not use the native distribution can skip this.
+function _check_conversion(::Type{D}, names::Val, vals) where {D}
+    return _check_native(to_native(D, names, vals))
 end
 
 # The docstring below must stay immediately adjacent to the function it
@@ -325,8 +330,7 @@ end
 
 The native distribution a wrapper's alternative parameters convert to.
 
-Every density, moment and sampling method on a `Reparameterised` goes through
-this, so it is also the way to reach the native parameters — the ones the
+Most methods on a `Reparameterised` go through this, so it is also the way to reach the native parameters — the ones the
 wrapped family was actually built from — when the moments alone are not
 enough: `params(native(d))` rather than `params(d)`. Throws a `DomainError`
 if `d`'s parameters are invalid — see [`valid_moments`](@ref).

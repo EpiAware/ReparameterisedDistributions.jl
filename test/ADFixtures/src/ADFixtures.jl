@@ -207,6 +207,14 @@ module ADFixtures
                 _nbinom_loglik, [10.0, 1.0e-8], counts,
             ),
             (
+                "NegativeBinomial(mean, overdispersion) loglik at the Poisson",
+                _nbinom_loglik, [10.0, 0.0], counts,
+            ),
+            (
+                "NegativeBinomial(mean, overdispersion) loglik at a zero mean",
+                _nbinom_loglik, [0.0, 0.5], (Constant([0, 0]),),
+            ),
+            (
                 "NegativeBinomial(dispersion, mean) loglik near Poisson",
                 _nbinom_dispersion_loglik, [1.0e8, 10.0], counts,
             ),
