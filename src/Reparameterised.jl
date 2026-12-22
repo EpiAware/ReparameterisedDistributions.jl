@@ -494,7 +494,33 @@ logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
 ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
 logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
+# log P(y < X <= x), from the smaller tail. The Distributions method always uses
+# the lower one, whose logs are both 0 far above the median.
+function logdiffcdf(
+        d::Reparameterised{D, names}, x::Real, y::Real
+    ) where {D, names}
+    primal(x) < primal(y) && throw(ArgumentError("requires x >= y."))
+    return _one_step(promote(y, d.vals...), x) do args, high
+        low, vals = first(args), Base.tail(args)
+        T = promote_type(eltype(args), typeof(float(high)))
+        _valid(D, Val(names), vals) || return T(-Inf)
+        law = _reparameterised(D, names, vals)
+        big, small = logcdf(law, high), logcdf(law, low)
+        if primal(small) > -log(2)
+            big, small = logccdf(law, low), logccdf(law, high)
+        end
+        # The two are equal when nothing lies between the points.
+        primal(small) < primal(big) || return T(-Inf)
+        return convert(T, big + log1mexp(small - big))
+    end
+end
+
 quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
+# The Distributions fallbacks for these go through `1 - q`, which loses a small
+# upper tail. So does its own `cquantile` for the InverseGaussian, but not its
+# `invlogccdf`.
+cquantile(d::Reparameterised, q::Real) = invlogccdf(d, log(q))
+invlogccdf(d::Reparameterised, lq::Real) = invlogccdf(native(d), lq)
 
 mean(d::Reparameterised) = mean(native(d))
 var(d::Reparameterised) = var(native(d))

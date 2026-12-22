@@ -360,6 +360,19 @@ end
             end
         end
     end
+    # The probability between two points, which uses the smaller tail.
+    between(p) = logdiffcdf(
+        reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false),
+        9.0, 7.0
+    )
+    points = ([20.0, 2.0], [3.0, 1.0], [8.0, 0.0])
+    for start in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(between, start))
+        for p in points
+            @test ReverseDiff.gradient!(similar(p), tape, p) ≈
+                ForwardDiff.gradient(between, p)
+        end
+    end
     # The point being scored can be tracked as well.
     joint(p) = logpdf(
         reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false), p[3]

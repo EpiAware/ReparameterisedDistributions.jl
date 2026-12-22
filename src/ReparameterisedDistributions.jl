@@ -52,7 +52,8 @@ using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, ccdf_ad_safe,
 # Functions we extend for the wrapper.
 import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
     logccdf, quantile, mean, var, sampler, mode, modes,
-    skewness, kurtosis, entropy, mgf, cf, loglikelihood
+    skewness, kurtosis, entropy, mgf, cf, loglikelihood, logdiffcdf, cquantile,
+    invlogccdf
 # Types and constructors we use without extending.
 using Distributions: Distributions, Distribution, Bernoulli, Beta, Exponential,
     Gamma, InverseGaussian, LogNormal, Multivariate, NegativeBinomial, Normal,
@@ -61,7 +62,7 @@ using Distributions: Distributions, Distribution, Bernoulli, Beta, Exponential,
 # documents for a new multivariate distribution.
 import Distributions: _logpdf, _rand!
 # The links and stable log-sum terms of the GLM kernels (src/glm.jl).
-using LogExpFunctions: log1pexp, logistic, logit
+using LogExpFunctions: log1mexp, log1pexp, logistic, logit
 
 # Register the standard EpiAware docstring conventions before any docstrings
 # are defined (see src/docstrings.jl).

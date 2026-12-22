@@ -312,31 +312,52 @@ for (f, lower, small, large) in (
 end
 
 # The native quantile where the native parameters hold the law. Closer to a
-# Poisson, a search on the cdf from the Poisson's quantile, widened to match the
-# variance.
+# Poisson, a search on the cdf, or on the ccdf for a small upper tail.
 function quantile(d::_NegBinWrapper, q::Real)
-    _valid(d) || native(d)
+    _near_poisson(d) || return quantile(native(d), q)
     0 <= q < 1 || throw(DomainError(q, "the quantile needs 0 <= q < 1"))
+    return _first_count(k -> cdf(d, k) >= q, d, p -> quantile(p, q))
+end
+function cquantile(d::_NegBinWrapper, q::Real)
+    _near_poisson(d) || return cquantile(native(d), q)
+    0 < q <= 1 || throw(DomainError(q, "the cquantile needs 0 < q <= 1"))
+    return _first_count(k -> ccdf(d, k) <= q, d, p -> cquantile(p, q))
+end
+function invlogccdf(d::_NegBinWrapper, lq::Real)
+    _near_poisson(d) || return invlogccdf(native(d), lq)
+    -Inf < lq <= 0 || throw(DomainError(lq, "invlogccdf needs -Inf < lq <= 0"))
+    return _first_count(k -> logccdf(d, k) <= lq, d, p -> invlogccdf(p, lq))
+end
+
+# Whether the native parameters cannot hold the law. Invalid ones go to
+# `native`, which raises.
+function _near_poisson(d::_NegBinWrapper)
     mean, a = map(primal, _mean_overdispersion(d))
-    _native_holds(inv(a), mean) && return quantile(native(d), q)
-    x = mean + (quantile(Poisson(mean), q) - mean) * sqrt(1 + a * mean)
+    return _valid(d) && !_native_holds(inv(a), mean)
+end
+
+# The first count that `reached` holds for, searched for from the `start` of the
+# Poisson, widened to match the variance.
+function _first_count(reached, d::_NegBinWrapper, start)
+    mean, a = map(primal, _mean_overdispersion(d))
+    x = mean + (start(Poisson(mean)) - mean) * sqrt(1 + a * mean)
     high = max(round(Int, x), 0)
     step = 1
-    while cdf(d, high) < q
+    while !reached(high)
         high += step
         step *= 2
     end
     low = high
     step = 1
-    while low >= 0 && cdf(d, low) >= q
+    while low >= 0 && reached(low)
         low -= step
         step *= 2
     end
-    # cdf(low) < q <= cdf(high), with everything below 0 having no probability.
+    # Reached at `high` and not at `low`, which can be the -1 below every count.
     low = max(low, -1)
     while high - low > 1
         mid = (low + high) ÷ 2
-        cdf(d, mid) < q ? (low = mid) : (high = mid)
+        reached(mid) ? (high = mid) : (low = mid)
     end
     return high
 end
