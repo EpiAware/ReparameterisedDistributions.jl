@@ -430,3 +430,32 @@ end
 
     @test loglikelihood(d, obs) ≈ sum(x -> logpdf(d, x), obs)
 end
+
+@testitem "Weibull by mean and sd is accurate for a small sd" begin
+    using Distributions, Roots, ForwardDiff
+    using SpecialFunctions: gamma
+    using ReparameterisedDistributions: to_native, valid_moments
+
+    names = Val((:mean, :sd))
+    # The sd of a Weibull relative to its mean, in BigFloat.
+    function exact_cv(d)
+        u = inv(big(shape(d)))
+        return sqrt(gamma(1 + 2u) / gamma(1 + u)^2 - 1)
+    end
+    for (T, rtol) in ((Float32, 1.0e-4), (Float64, 1.0e-8)),
+            cv in T.((3.0e-4, 1.0e-3, 0.01, 0.024, 0.03, 0.5))
+        vals = (T(2), 2 * cv)
+        @test valid_moments(Weibull, names, vals)
+        d = to_native(Weibull, names, vals)
+        @test d isa Weibull{T}
+        @test exact_cv(d) ≈ cv rtol = rtol
+    end
+    # The gradient does not jump where the series starts, at 1 / shape = 0.02,
+    # and agrees between Float32 and Float64.
+    shape_of(v) = shape(to_native(Weibull, names, (v[1], v[2])))
+    slopes(cv) = ForwardDiff.gradient(shape_of, [one(cv), cv])
+    start = exact_cv(Weibull(50.0, 1.0))
+    @test slopes(Float32(start * 0.999)) ≈
+        slopes(Float32(start * 1.001)) rtol = 1.0e-2
+    @test slopes(1.0f-3) ≈ slopes(Float64(1.0f-3)) rtol = 1.0e-4
+end
