@@ -155,3 +155,28 @@ end
         end
     end
 end
+
+# The coefficients and covariates are overwritten after the log-density, so a
+# reverse pass that read them again would get the wrong values.
+@testitem "GLM with overwritten inputs under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using ReparameterisedDistributions: GLMDistribution
+    function f(θ)
+        X = ADFixtures._GLM_X .* θ[4]
+        beta = θ[1:2]
+        offset = ADFixtures._GLM_OFFSET .* θ[3]
+        d = GLMDistribution(ADFixtures.Poisson, X, beta; offset)
+        value = ADFixtures.logpdf(d, ADFixtures._GLM_COUNTS)
+        X .= 0
+        beta .= 0
+        offset .= 0
+        return value
+    end
+    θ = [0.3, -0.2, 0.5, 1.5]
+    ref = DifferentiationInterface.gradient(f, ADTypes.AutoForwardDiff(), θ)
+    for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
+        backend = ADTypes.AutoEnzyme(; mode)
+        @test DifferentiationInterface.gradient(f, backend, θ) ≈ ref
+    end
+end
