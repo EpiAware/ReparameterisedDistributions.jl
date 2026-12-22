@@ -199,8 +199,9 @@ function _negbin_tail(y, mean, a, ::Type{T}) where {T}
     else
         log_p = log_pdf(y + 1) + log(_fraction_above(y, mean, a))
     end
-    # Rounding can take a probability of 1 just past it.
-    return below, convert(T, min(log_p, zero(log_p)))
+    # Rounding can take a probability of 1 just past it. `min` would drop the
+    # derivative of one that is exactly 1.
+    return below, convert(T, primal(log_p) > 0 ? zero(log_p) : log_p)
 end
 
 # log(1 - exp(x)) for x <= 0.

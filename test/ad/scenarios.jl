@@ -455,3 +455,78 @@ end
         end
     end
 end
+
+# Parameters of exactly zero, where ForwardDiff's comparisons look at the sign
+# of the derivative. Some of these zeros are valid and some are not.
+@testitem "Parameters at zero on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: Distributions, GLMDistribution,
+        reparameterise
+    using .Distributions
+    negbin(; kw...) = reparameterise(
+        NegativeBinomial; check_args = false, kw...
+    )
+    gamma(; kw...) = reparameterise(Gamma; check_args = false, kw...)
+    glm(D, y, eta, link; kw...) = logpdf(
+        GLMDistribution(D, ones(1, 1), [eta]; link, check_args = false, kw...),
+        [y]
+    )
+    # Each case: a function of one parameter, and its value and slope at zero.
+    # The slope of a NegativeBinomial by the overdispersion a at a = 0 is
+    # ((y - mean)^2 - y) / 2 times the Poisson's density.
+    poisson = Poisson(5.0)
+    cases = (
+        "overdispersion, density" => (
+            t -> logpdf(negbin(; mean = 5.0, overdispersion = t), 3),
+            logpdf(poisson, 3), 0.5,
+        ),
+        "overdispersion, cdf" => (
+            t -> cdf(negbin(; mean = 5.0, overdispersion = t), 3),
+            cdf(poisson, 3),
+            sum(((y - 5)^2 - y) / 2 * pdf(poisson, y) for y in 0:3),
+        ),
+        "mean of a count, density" => (
+            t -> logpdf(negbin(; mean = t, overdispersion = 0.5), 0), 0.0, -1.0,
+        ),
+        "mean of a count, cdf" => (
+            t -> cdf(negbin(; mean = t, overdispersion = 0.5), 0), 1.0, -1.0,
+        ),
+        "invalid mean, density" => (
+            t -> logpdf(gamma(; mean = t, shape = 2.0), 0.7), -Inf, 0.0,
+        ),
+        "invalid mean, ccdf" => (
+            t -> ccdf(gamma(; mean = t, shape = 2.0), 0.7), 0.0, 0.0,
+        ),
+        "GLM overdispersion" => (
+            t -> glm(NegativeBinomial, 3, log(5.0), log; overdispersion = t),
+            logpdf(poisson, 3), 0.5,
+        ),
+        "GLM sd" => (
+            t -> glm(Normal, 0.3, 0.1, identity; sd = t), -Inf, 0.0,
+        ),
+        "GLM sd, log link" => (
+            t -> glm(Normal, 0.3, 0.1, log; sd = t), -Inf, 0.0,
+        ),
+        "GLM mean" => (
+            t -> glm(NegativeBinomial, 0, t, identity; overdispersion = 0.5),
+            0.0, -1.0,
+        ),
+    )
+    @testset "$(name), sign $(sign)" for (name, (f, at_zero, slope)) in cases,
+            sign in (-1.0, 1.0)
+        target(x) = f(sign * x[1])
+        @test ForwardDiff.gradient(target, [0.0]) ≈ [sign * slope]
+        for start in ([sign], [0.0])
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(target, start))
+            out = ReverseDiff.DiffResults.GradientResult([0.0])
+            ReverseDiff.gradient!(out, tape, [0.0])
+            @test ReverseDiff.DiffResults.value(out) ≈ at_zero atol = 1.0e-12
+            @test ReverseDiff.DiffResults.gradient(out) ≈ [sign * slope]
+            @test ReverseDiff.gradient!([0.0], tape, [sign]) ≈
+                ForwardDiff.gradient(target, [sign])
+        end
+    end
+end
