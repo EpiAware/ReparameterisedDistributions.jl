@@ -297,8 +297,8 @@ end
 # For a small `u` the two terms nearly cancel, which loses most digits in
 # Float32, so it uses the series of logΓ(1 + x) there: the terms in `u^n` are
 # (-1)^n ζ(n) (2^n - 2) / n, from n = 2. Float64 has digits to spare and keeps
-# the direct form, because the series there makes an Enzyme bug crash Julia for a
-# reverse-mode Hessian.
+# the direct form, because the series there makes an Enzyme bug crash Julia for
+# a reverse-mode Hessian.
 const _WEIBULL_SERIES = ntuple(12) do i
     n = i + 1
     (-1)^n * zeta(n) * (2.0^n - 2) / n
