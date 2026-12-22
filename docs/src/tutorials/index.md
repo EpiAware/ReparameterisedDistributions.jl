@@ -44,6 +44,7 @@ logpdf(bad, 0.3)
 ```
 
 An invalid distribution has no mean, quantile or draw, so asking for one raises an error.
+A compiled ReverseDiff tape recorded at an invalid point can keep giving `-Inf` when it is replayed, so record it at a valid one.
 
 ## Supported parameterisations
 
