@@ -34,8 +34,7 @@ end
     m, shape = 8.0, 3.0
     d = reparameterise(Gamma; mean = m, shape = shape)
 
-    # The shape is native; the scale is mean / shape. This is the pair
-    # CensoredDistributions registered.
+    # The shape is native; the scale is mean / shape.
     @test native(d) ≈ Gamma(shape, m / shape)
     @test params(d) == (m, shape)
     @test mean(d) ≈ m
@@ -459,10 +458,8 @@ end
 @testitem "Beta and InverseGaussian: construction is fully inferred" begin
     using Distributions, Test
 
-    # Mirrors the LogNormal check in test/reparameterise.jl (#45): `names`
-    # arrives as a `Val` at the API boundary, so the whole `Reparameterised`
-    # type — not just its value — is inferred even behind a function
-    # boundary the compiler cannot constant-fold through.
+    # As for LogNormal in test/reparameterise.jl, behind a function boundary so
+    # that the compiler cannot fold constants through it.
     @noinline build_beta(m::Float64, s::Float64) = reparameterise(
         Beta; mean = m, sd = s
     )
@@ -486,23 +483,11 @@ end
     using Distributions, Test
     import ReparameterisedDistributions as RD
 
-    # #86: a `to_native` returning `Union{Nothing, D}` made Enzyme reverse
-    # mode compute a silently wrong gradient on x86_64 — no error, no
-    # warning — for the two NegativeBinomial parameterisations. The invariant
-    # the fix rests on is that no registered `to_native` may ever return
-    # `nothing`, so the differentiated call sites in `logpdf`, `pdf` and
-    # `loglikelihood` never bind a union-typed value.
+    # A `to_native` that can return `nothing` gives Enzyme reverse mode a
+    # silently wrong gradient on x86_64. `@inferred` on the density does not
+    # catch it, because the outer return type is still concrete, so this checks
+    # the return type of every registered `to_native`.
     #
-    # `@inferred` provably does NOT catch this: Julia's union-splitting
-    # narrows the OUTER return type back to a concrete `Float64` on every
-    # branch, so `@inferred logpdf(d, x)` passed before, during and after the
-    # bug. The instability is only visible one level in, on `to_native`'s own
-    # return type — which is what this checks, for every registered pair at
-    # once, so a family added later cannot reintroduce the shape unnoticed.
-    #
-    # This is a type-level check, so it holds on every platform; the bug
-    # itself only manifests on x86_64, where the AD suite is the only thing
-    # that would otherwise catch it.
     # The 3-arg fallback's signature is a `UnionAll` over its `D` and
     # `names`, so it is skipped; every registered pair has a concrete
     # signature. Shared between `to_native` and `valid_moments`, whose

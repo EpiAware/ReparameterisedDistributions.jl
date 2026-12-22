@@ -263,28 +263,16 @@ module ADFixtures
                 "Weibull(mean, sd) loglikelihood",
                 _weibull_meansd_loglikelihood, [8.0, 3.0], reals,
             ),
-            # Near the fragile edge of the numerically solvable CV window
-            # (`_weibull_shape_max` in src/families.jl): `mean = 74.916, sd =
-            # 1.079` is the point `solve_moment`'s own comments in
-            # src/numeric.jl single out as one where a bracketed solve in
-            # `Dual` arithmetic is unreliable even though the corrected
-            # derivative is exact. It sits inside the solvable window, not on
-            # its boundary — AT `cv_min` itself every backend (including
-            # ForwardDiff) degrades to NaN/Inf, a separate, pre-existing shared
-            # numerical edge unrelated to this scenario. Registered so a
-            # regression at this edge is caught by the AD suite automatically,
-            # rather than relying on a one-off manual check.
+            # Near the edge of the moments the solver can reach (see
+            # `_weibull_shape_max` in src/families.jl), where a solve on
+            # `Dual` numbers would be unreliable. On the edge itself every
+            # backend gives NaN or Inf.
             (
                 "Weibull(mean, sd) loglik (near CV window edge)",
                 _weibull_meansd_loglik, [74.916, 1.079], reals,
             ),
-            # `mean < 0`: `valid_moments == false`, so `logpdf` is the constant
-            # `-Inf` short-circuit, never reaching `to_native`. No scenario
-            # above reaches that branch under AD — where #86's bug lived. The
-            # gradient is the zero vector on every backend, since the
-            # likelihood is locally the constant zero. Not the CV-edge cases
-            # above, which are valid but numerically fragile, a different
-            # failure mode.
+            # A negative mean, so the density is a constant 0 that never reaches
+            # `to_native`, and the gradient is zero.
             (
                 "Gamma(mean, sd) likelihood at invalid moments",
                 _gamma_meansd_lik, [-8.0, 3.0], reals,
@@ -353,24 +341,8 @@ module ADFixtures
     "Scenario names broken on every backend."
     broken_scenario_names() = String[]
 
-    # The Weibull scenario is the one NUMERIC family (src/numeric.jl): its
-    # conversion runs a scalar root-find (Roots.jl, via
-    # `ReparameterisedDistributionsRootsExt`) rather than exact algebra.
-    # ForwardDiff and ReverseDiff were always unaffected (the
-    # implicit-function-theorem correction supplies the derivative regardless of
-    # how the root itself was found — see `EpiAwareADTools.primal` in
-    # src/numeric.jl); Enzyme and Mooncake used to trace INTO Roots' own
-    # internals when building a derivative rule for the solve and fail there
-    # (`Enzyme.Compiler.IllegalTypeAnalysisException` for both Enzyme variants,
-    # an `ArgumentError` — "not permissible to bitcast to a differentiable type
-    # during AD" — for both Mooncake variants).
-    # `ReparameterisedDistributionsEnzymeExt` and
-    # `ReparameterisedDistributionsMooncakeExt` now give
-    # `_solve_moment_equation` the same `EnzymeRules.inactive` /
-    # `Mooncake.@zero_derivative` treatment `primal` already gets, so the IFT
-    # correction supplies the derivative on all six backends; verified against
-    # the ForwardDiff reference at several (mean, sd) points including the CV
-    # window's edge, on both arm64 and linux/amd64.
+    # Weibull is the one family converted by a root-find. The Enzyme and
+    # Mooncake extensions keep AD out of the solver, so it needs no entry here.
     "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
     function backend_broken_scenarios()
         return Dict{String, Set{String}}()

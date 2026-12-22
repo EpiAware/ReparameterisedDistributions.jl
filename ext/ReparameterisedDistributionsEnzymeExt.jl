@@ -4,8 +4,9 @@
 # correction; this rule must stay paired with that correction or the
 # gradient goes silently wrong.
 #
-# Hessians are not supported through this path under Enzyme; use
-# ForwardDiff for a Hessian that touches a numeric (Weibull) conversion.
+# A Hessian works with Enzyme forward mode. Reverse mode fails when several
+# `logpdf` calls each convert, but works through `loglikelihood`, which converts
+# once.
 module ReparameterisedDistributionsEnzymeExt
 
 using ReparameterisedDistributions: _solve_moment_equation
