@@ -95,12 +95,15 @@ end
 
 @testitem "GLM log-density is -Inf at an invalid point" setup = [GLMData] begin
     y = rand(rng, 0:4, n)
-    nb = GLMDistribution(NegativeBinomial, X, beta; dispersion = -1.0)
+    nb = GLMDistribution(
+        NegativeBinomial, X, beta; dispersion = -1.0, check_args = false
+    )
     @test logpdf(nb, y) == -Inf
     @test logpdf(GLMDistribution(Poisson, X, beta), fill(-1, n)) == -Inf
     @test logpdf(GLMDistribution(Poisson, X, beta), fill(0.5, n)) == -Inf
     @test logpdf(GLMDistribution(Bernoulli, X, beta), fill(2, n)) == -Inf
-    @test logpdf(GLMDistribution(Normal, X, beta; sd = 0.0), randn(n)) == -Inf
+    normal = GLMDistribution(Normal, X, beta; sd = 0.0, check_args = false)
+    @test logpdf(normal, randn(n)) == -Inf
     # The identity link can give a negative Poisson mean.
     @test logpdf(GLMDistribution(Poisson, X, beta; link = identity), y) == -Inf
 end
@@ -128,6 +131,17 @@ end
         "GLMDistribution{Poisson}(n = 30, p = 3, link = log)"
 end
 
+@testitem "GLM wrong-length y" setup = [GLMData] begin
+    d = GLMDistribution(Poisson, X, beta)
+    err = try
+        logpdf(d, zeros(Int, n - 1))
+    catch e
+        e
+    end
+    @test err isa DimensionMismatch
+    @test occursin("observations", sprint(showerror, err))
+end
+
 @testitem "GLM other links use the per-observation sum" setup = [GLMData] begin
     # The four fast families with a link other than their usual one sum each
     # observation's log-density, and a mean outside the family's range gives
@@ -141,4 +155,85 @@ end
     @test logpdf(bern, yb) ≈ sum(logpdf.(Bernoulli.(mean(bern)), yb))
     @test logpdf(GLMDistribution(Bernoulli, Xp, abs.(beta); link = log), yb) ==
         -Inf
+end
+
+@testitem "GLM NegativeBinomial is accurate at any dispersion" setup = [
+    GLMData,
+] begin
+    using SpecialFunctions: loggamma
+    using ForwardDiff
+    y = [0, 1, 3, 10, 100, 5000]
+    eta = [-20.0, 0.0, 1.5, 2.0, 5.0, 9.0]
+    Z = zeros(length(y), 1)
+    glm(eta, k) = GLMDistribution(
+        NegativeBinomial, Z, [0.0]; offset = eta, dispersion = k
+    )
+    # The same log-density in 400-bit arithmetic, and its derivative with
+    # respect to log(k) from a difference small enough to be exact there.
+    function exact(k)
+        return sum(zip(y, big.(eta))) do (yi, ei)
+            loggamma(yi + k) - loggamma(big(yi) + 1) - loggamma(k) +
+                k * log(k) + yi * ei - (yi + k) * log(exp(ei) + k)
+        end
+    end
+    setprecision(BigFloat, 400) do
+        h = big(10.0)^-50
+        for k in 10.0 .^ (-3:20)
+            value = Float64(exact(big(k)))
+            @test logpdf(glm(eta, k), y) ≈ value rtol = 1.0e-11
+            slope = (exact(k * exp(h)) - exact(k * exp(-h))) / 2h
+            ad = ForwardDiff.derivative(log(k)) do l
+                logpdf(glm(eta, exp(l)), y)
+            end
+            @test ad ≈ Float64(slope) rtol = 1.0e-9 atol = 1.0e-9
+        end
+    end
+    pois = GLMDistribution(Poisson, Z, [0.0]; offset = eta)
+    @test logpdf(glm(eta, 1.0e20), y) ≈ logpdf(pois, y)
+end
+
+@testitem "GLM keeps a Float32 element type" setup = [GLMData] begin
+    X32, beta32 = Float32.(X), Float32.(beta)
+    for (D, link, others, y, _) in cases
+        d = GLMDistribution(D, X32, beta32; link, map(Float32, others)...)
+        @test (@inferred logpdf(d, Float32.(y))) isa Float32
+    end
+end
+
+@testitem "GLM at an infinite linear predictor" setup = [GLMData] begin
+    at(D, eta, y; kw...) = logpdf(
+        GLMDistribution(D, zeros(1, 1), [0.0]; intercept = eta, kw...), [y]
+    )
+    for (D, kw) in ((Poisson, (;)), (NegativeBinomial, (; dispersion = 2.0)))
+        @test at(D, -Inf, 0; kw...) == 0
+        @test at(D, -Inf, 1; kw...) == -Inf
+        @test at(D, Inf, 0; kw...) == -Inf
+        @test at(D, Inf, 1; kw...) == -Inf
+    end
+    @test at(Bernoulli, -Inf, 0) == at(Bernoulli, Inf, 1) == 0
+    @test at(Bernoulli, -Inf, 1) == at(Bernoulli, Inf, 0) == -Inf
+    @test at(Normal, Inf, 0.0; sd = 1.0) == -Inf
+end
+
+@testitem "GLM rejects bad parameters when built" setup = [GLMData] begin
+    @test_throws "drop `mean`" GLMDistribution(
+        Gamma, X, beta; link = log, shape = 2.0, mean = 5.0
+    )
+    @test_throws "drop `mean`" GLMDistribution(Poisson, X, beta; mean = 5.0)
+    @test_throws "is registered" GLMDistribution(Gamma, X, beta; link = log)
+    @test_throws DomainError GLMDistribution(Normal, X, beta; sd = -1.0)
+    @test_throws DomainError GLMDistribution(
+        NegativeBinomial, X, beta; dispersion = 0.0
+    )
+end
+
+@testitem "GLM rand rejects invalid parameters" setup = [GLMData] begin
+    normal = GLMDistribution(Normal, X, beta; sd = -1.0, check_args = false)
+    @test_throws DomainError rand(normal)
+    # Some of these means are negative.
+    @test_throws DomainError rand(
+        GLMDistribution(Poisson, X, beta; link = identity)
+    )
+    gamma = GLMDistribution(Gamma, X, beta; link = log, shape = -1.0)
+    @test_throws DomainError rand(gamma)
 end

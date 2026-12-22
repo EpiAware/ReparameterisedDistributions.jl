@@ -64,3 +64,86 @@ end
     rev = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
     @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
 end
+
+# A GLM whose sparse X depends on a parameter: Enzyme reverse mode cannot add
+# into a sparse shadow of X, so it raises a clear error rather than returning a
+# zero derivative for X. Forward mode differentiates it.
+@testitem "GLM with an active sparse X under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using SparseArrays: sparse
+    using ReparameterisedDistributions: GLMDistribution
+    f(θ) = ADFixtures.logpdf(
+        GLMDistribution(
+            ADFixtures.Poisson, sparse(ADFixtures._GLM_X .* [1.0 θ[4]]),
+            θ[1:2]; intercept = θ[3]
+        ),
+        ADFixtures._GLM_COUNTS
+    )
+    θ = [0.3, -0.2, 0.5, 1.5]
+    ref = DifferentiationInterface.gradient(f, ADTypes.AutoForwardDiff(), θ)
+    fwd = ADTypes.AutoEnzyme(mode = Enzyme.Forward)
+    @test DifferentiationInterface.gradient(f, fwd, θ) ≈ ref
+    rev = ADTypes.AutoEnzyme(mode = Enzyme.Reverse)
+    @test_throws ArgumentError DifferentiationInterface.gradient(f, rev, θ)
+end
+
+# The fixtures differentiate every parameter at once and use the result. These
+# cover the other two ways Enzyme calls the GLM rules: one forward direction,
+# and a log-density that is computed but does not affect the gradient.
+@testitem "GLM, one direction or unused value, under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    fwd = ADTypes.AutoEnzyme(mode = Enzyme.Forward)
+    rev = ADTypes.AutoEnzyme(mode = Enzyme.Reverse)
+    glms = filter(s -> startswith(s.name, "GLM"), ADFixtures.scenarios())
+    @test !isempty(glms)
+    @testset "$(s.name)" for s in glms
+        f, θ, contexts = s.f, s.x, s.contexts
+        v = collect(range(1.0, -2.0; length = length(θ)))
+        ref = DifferentiationInterface.gradient(
+            f, ADTypes.AutoForwardDiff(), θ, contexts...
+        )
+        dir = DifferentiationInterface.pushforward(
+            f, fwd, θ, (v,), contexts...
+        )
+        @test only(dir) ≈ sum(ref .* v)
+        unused(θ, c...) = f(θ, c...) > -Inf ? sum(abs2, θ) : zero(eltype(θ))
+        @test DifferentiationInterface.gradient(
+            unused, rev, θ, contexts...
+        ) ≈ 2 .* θ
+    end
+end
+
+# Every GLM under Enzyme with no runtime activity, whatever the fixtures'
+# backends use, and with the sd or dispersion held constant.
+@testitem "GLM gradients under strict Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    modes = (Enzyme.Forward, Enzyme.Reverse)
+    gradient = DifferentiationInterface.gradient
+    glms = filter(s -> startswith(s.name, "GLM"), ADFixtures.scenarios())
+    @test !isempty(glms)
+    @testset "$(s.name)" for s in glms
+        ref = gradient(s.f, ADTypes.AutoForwardDiff(), s.x, s.contexts...)
+        for mode in modes
+            backend = ADTypes.AutoEnzyme(; mode)
+            @test gradient(s.f, backend, s.x, s.contexts...) ≈ ref
+        end
+    end
+
+    fixed_sd(θ, X, y, sd) = ADFixtures._glm_normal([θ; sd], X, y)
+    fixed_dispersion(θ, X, y, k) = ADFixtures._glm_negbin([θ; k], X, y)
+    @testset "constant $(name)" for (name, f, y) in (
+            ("sd", fixed_sd, ADFixtures._GLM_REALS),
+            ("dispersion", fixed_dispersion, ADFixtures._GLM_COUNTS),
+        )
+        θ = [0.3, -0.2, 0.5]
+        data = DifferentiationInterface.Constant.((ADFixtures._GLM_X, y, 0.8))
+        ref = gradient(f, ADTypes.AutoForwardDiff(), θ, data...)
+        for mode in modes
+            backend = ADTypes.AutoEnzyme(; mode)
+            @test gradient(f, backend, θ, data...) ≈ ref
+        end
+    end
+end
