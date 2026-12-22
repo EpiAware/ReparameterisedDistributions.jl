@@ -120,9 +120,11 @@ _check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
 
 # `f(args...)`, which the ReverseDiff extension records as one step. A compiled
 # tape replays the branches it was recorded with, so a function that chooses its
-# formula from the parameters would replay the wrong one at another point. It
-# covers functions of one or two parameters.
-_one_step(f, args...) = f(args...)
+# formula from the parameters would replay the wrong one at another point.
+# `f` must not capture anything that is differentiated. Its arguments are
+# numbers, or a tuple of them and then at most one more.
+_one_step(f::F, x) where {F} = f(x)
+_one_step(f::F, x, y) where {F} = f(x, y)
 
 _valid_negbin(mean, a) = isfinite(mean) && mean >= 0 && isfinite(a) && a >= 0
 

@@ -151,3 +151,71 @@ end
         end
     end
 end
+
+# Every family and function: a tape replayed at invalid points, where the answer
+# is -Inf or 0, and one recorded at an invalid point and replayed at valid ones.
+@testitem "Every family on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: Distributions, reparameterise
+    using .Distributions
+    cases = (
+        (LogNormal, (:mean, :sd), [8.0, 2.0], [3.0, 1.0], [-8.0, 2.0]),
+        (LogNormal, (:mean, :var), [8.0, 2.0], [3.0, 1.0], [8.0, -2.0]),
+        (Gamma, (:mean, :sd), [8.0, 2.0], [3.0, 1.0], [8.0, -2.0]),
+        (Gamma, (:mean, :shape), [8.0, 2.0], [3.0, 1.0], [-8.0, 2.0]),
+        (Gamma, (:rate, :shape), [0.5, 2.0], [1.0, 3.0], [-0.5, 2.0]),
+        (Exponential, (:rate,), [0.5], [2.0], [-0.5]),
+        (Beta, (:mean, :sd), [0.3, 0.1], [0.6, 0.2], [0.5, 0.9]),
+        (InverseGaussian, (:mean, :sd), [3.0, 2.0], [1.0, 1.0], [3.0, -2.0]),
+        (Weibull, (:mean, :sd), [8.0, 3.0], [8.0, 1.0], [-8.0, 3.0]),
+        (
+            NegativeBinomial, (:mean, :overdispersion),
+            [8.0, 0.5], [3.0, 1.0], [-8.0, 0.5],
+        ),
+        (
+            SkewNormal, (:centre, :mass_below_centre, :scale),
+            [0.0, 0.3, 1.0], [1.0, 0.6, 2.0], [0.0, 0.3, -1.0],
+        ),
+    )
+    @testset "$(D) by $(names)" for (D, names, points...) in cases
+        x = D == Beta ? 0.4 : D == NegativeBinomial ? 3 : 0.7
+        build(p) = reparameterise(
+            D; NamedTuple{names}(Tuple(p))..., check_args = false
+        )
+        # Distributions has no cdf for SkewNormal, and the native one for
+        # NegativeBinomial cannot be differentiated.
+        fs = D in (SkewNormal, NegativeBinomial) ? (logpdf, pdf) :
+            (logpdf, pdf, cdf, logcdf, ccdf, logccdf)
+        for f in (fs..., loglikelihood)
+            at = f == loglikelihood ? [x, x] : x
+            target(p) = f(build(p), at)
+            for start in points
+                tape = ReverseDiff.compile(
+                    ReverseDiff.GradientTape(target, start)
+                )
+                for p in points
+                    out = ReverseDiff.DiffResults.GradientResult(p)
+                    ReverseDiff.gradient!(out, tape, p)
+                    @test ReverseDiff.DiffResults.value(out) ≈ target(p)
+                    @test ReverseDiff.DiffResults.gradient(out) ≈
+                        ForwardDiff.gradient(target, p)
+                end
+            end
+        end
+    end
+    # The point being scored can be tracked as well.
+    joint(p) = logpdf(
+        reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false), p[3]
+    )
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(joint, [8.0, 2.0, 7.0]))
+    for p in ([3.0, 1.0, 2.0], [-8.0, 2.0, 7.0])
+        @test ReverseDiff.gradient!(similar(p), tape, p) ≈
+            ForwardDiff.gradient(joint, p)
+    end
+    d = reparameterise(Gamma; mean = 8.0, sd = 2.0)
+    @test ReverseDiff.gradient(x -> loglikelihood(d, x), [7.0, 9.0]) ≈
+        ForwardDiff.gradient(x -> loglikelihood(d, x), [7.0, 9.0])
+end

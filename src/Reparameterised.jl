@@ -464,44 +464,27 @@ end
 # after: `nd` below is always a concretely-typed `D`, never bound as
 # `Union{Nothing, D}`. Do not collapse this back into a single call that
 # branches on `to_native`'s result — see `to_native`'s own docstring for why.
-function logpdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logpdf(nd, x)
+#
+# The check and the conversion are one step for ReverseDiff (see `_one_step`),
+# so a compiled tape makes the check again at each point it is replayed at.
+function _evaluate(
+        f::F, bad, d::Reparameterised{D, names}, x::Real
+    ) where {F, D, names}
+    return _one_step(d.vals, x) do vals, at
+        if !(valid_moments(D, Val(names), vals)::Bool)
+            return convert(promote_type(eltype(vals), typeof(float(at))), bad)
+        end
+        return f(to_native(D, Val(names), vals), at)
+    end
 end
 
-function pdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return pdf_ad_safe(nd, x)
-end
+logpdf(d::Reparameterised, x::Real) = _evaluate(logpdf, -Inf, d, x)
+pdf(d::Reparameterised, x::Real) = _evaluate(pdf_ad_safe, 0, d, x)
+cdf(d::Reparameterised, x::Real) = _evaluate(cdf_ad_safe, 0, d, x)
+logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
+ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
+logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
-function cdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return cdf_ad_safe(nd, x)
-end
-
-function logcdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logcdf_ad_safe(nd, x)
-end
-
-function ccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return ccdf_ad_safe(nd, x)
-end
-
-function logccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logccdf_ad_safe(nd, x)
-end
 quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
 
 mean(d::Reparameterised) = mean(native(d))
@@ -551,10 +534,12 @@ function loglikelihood(
         d::Reparameterised{D, names, N1, T, Univariate},
         x::AbstractArray{<:Real, M}
     ) where {D, names, N1, T, M}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, zero(eltype(x))), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return loglikelihood(nd, x)
+    return _one_step(d.vals) do vals
+        if !(valid_moments(D, Val(names), vals)::Bool)
+            return convert(promote_type(eltype(vals), float(eltype(x))), -Inf)
+        end
+        return loglikelihood(to_native(D, Val(names), vals), x)
+    end
 end
 
 function Base.show(io::IO, d::Reparameterised{D, names}) where {D, names}

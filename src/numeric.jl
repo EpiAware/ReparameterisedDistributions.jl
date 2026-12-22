@@ -98,8 +98,8 @@ function solve_moment(
     ) where {D, names, R, G, B}
     # One step for ReverseDiff (see negbin.jl), because a compiled tape would
     # otherwise keep the root of the point it was recorded at.
-    return _one_step(vals...) do vs...
-        _solve_moment(D, Val(names), residual, deriv, bracket, vs)
+    return _one_step(vals) do v
+        _solve_moment(D, Val(names), residual, deriv, bracket, v)
     end
 end
 
