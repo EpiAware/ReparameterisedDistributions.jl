@@ -75,6 +75,10 @@ Asking for one raises.
 `Weibull(mean, sd)` has no exact closed form.
 Its gradient stays exact under automatic differentiation.
 
+`NegativeBinomial` computes `logpdf`, `pdf`, `loglikelihood`, `mean`, `var` and `rand` from the mean and overdispersion directly.
+They stay accurate as the overdispersion tends to zero, where the distribution tends to a Poisson.
+The other methods, such as `cdf` and `quantile`, use the native parameters, which lose accuracy there.
+
 A family is registered with two methods, documented in [Adding a reparameterisation](@ref adding-a-reparameterisation), with the reference in [Public API](@ref public-api).
 
 ## Rescaling a moment

@@ -201,6 +201,15 @@ module ADFixtures
                 "NegativeBinomial(dispersion, mean) loglik",
                 _nbinom_dispersion_loglik, [2.0, 10.0], counts,
             ),
+            # Close to a Poisson, where the native parameters lose the gradient.
+            (
+                "NegativeBinomial(mean, overdispersion) loglik near Poisson",
+                _nbinom_loglik, [10.0, 1.0e-8], counts,
+            ),
+            (
+                "NegativeBinomial(dispersion, mean) loglik near Poisson",
+                _nbinom_dispersion_loglik, [1.0e8, 10.0], counts,
+            ),
             ("Exponential(rate) loglik", _exponential_rate_loglik, [0.5], reals),
             (
                 "Gamma(rate, shape) loglik", _gamma_rateshape_loglik, [0.5, 3.0],

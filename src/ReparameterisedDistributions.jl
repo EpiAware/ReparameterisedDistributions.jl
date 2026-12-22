@@ -42,6 +42,8 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
 # already in this package's dependency closure through Distributions, so
 # this costs no new install and no new transitive package.
 using SpecialFunctions: digamma, loggamma
+# The NegativeBinomial log-density at a mean too large for its own exponential.
+using LogExpFunctions: log1pexp
 
 # AD-safe density/CDF hooks and backend-aware primal unwrapping (which also
 # ensures EpiAwareADTools' Enzyme extension is loaded alongside this package).
@@ -55,7 +57,7 @@ import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
     skewness, kurtosis, entropy, mgf, cf, loglikelihood
 # Types and constructors we use without extending.
 using Distributions: Distributions, Distribution, Beta, Exponential, Gamma,
-    InverseGaussian, LogNormal, NegativeBinomial, SkewNormal,
+    InverseGaussian, LogNormal, NegativeBinomial, Poisson, SkewNormal,
     Univariate, VariateForm, ValueSupport, Weibull
 
 # Register the standard EpiAware docstring conventions before any docstrings
@@ -78,6 +80,8 @@ include("interface.jl")
 include("Reparameterised.jl")
 include("numeric.jl")
 include("families.jl")
+# The NegativeBinomial density in its own parameters, accurate near a Poisson.
+include("negbin.jl")
 # The interface test suite's stub; its implementation is a package extension
 # on Test, so a test suite reaches it with `using Test`.
 include("testing.jl")
