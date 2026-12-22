@@ -73,7 +73,7 @@ end
 # branches it recorded, so a density that chooses its formula from the parameters
 # has to be one step on the tape. The points take different formulas.
 @testitem "NegativeBinomial on a replayed compiled tape" tags = [
-    :ad, :reversediff,
+    :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
     using ReverseDiff: ReverseDiff
     using ForwardDiff: ForwardDiff
