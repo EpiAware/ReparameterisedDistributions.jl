@@ -71,5 +71,9 @@ end
     g(θ) = ADFixtures._weibull_meansd_loglikelihood(θ, ADFixtures._OBS)
     H_rev = DifferentiationInterface.hessian(g, rev, θ)
     @test H_rev ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
-    @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
+    # Compared with the right answer, because Enzyme can also return a wrong
+    # matrix here without an error.
+    @test_broken isapprox(
+        DifferentiationInterface.hessian(f, rev, θ), H_ref; rtol = 1.0e-6
+    )
 end
