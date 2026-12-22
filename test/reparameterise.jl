@@ -140,7 +140,7 @@ end
             reparameterise(Gamma; mean = 8.0, sd = -1.0, check_args = false),
             reparameterise(Gamma; mean = 8.0, shape = -1.0, check_args = false),
             reparameterise(
-                NegativeBinomial; mean = 10.0, overdispersion = 0.0,
+                NegativeBinomial; mean = 10.0, overdispersion = -0.1,
                 check_args = false
             ),
             reparameterise(
@@ -459,4 +459,39 @@ end
         sd = ForwardDiff.Dual(2.0, 0.0), check_args = false
     )
     @test params(primal_dist(d_invalid)) === (-1.0, 2.0)
+end
+
+# ForwardDiff breaks a tie by the derivative, so the checks must not compare its
+# numbers directly.
+@testitem "Validity at exactly zero does not depend on the derivative" begin
+    using ReparameterisedDistributions, Distributions, ForwardDiff
+    cases = (
+        (LogNormal, (; mean = 8.0, sd = 0.0)),
+        (Gamma, (; mean = 0.0, shape = 2.0)),
+        (Gamma, (; rate = 0.0, shape = 2.0)),
+        (Exponential, (; rate = 0.0)),
+        (SkewNormal, (; centre = 0.0, mass_below_centre = 0.0, scale = 1.0)),
+    )
+    for (D, vals) in cases, slope in (-1.0, 1.0)
+        at(t) = map(v -> iszero(v) ? slope * t : one(t) * v, vals)
+        f(t) = logpdf(reparameterise(D; at(t)..., check_args = false), 0.7)
+        out = ForwardDiff.derivative!(
+            ForwardDiff.DiffResults.DiffResult(0.0, 0.0), f, 0.0
+        )
+        @test ForwardDiff.DiffResults.value(out) == -Inf
+        @test ForwardDiff.DiffResults.derivative(out) == 0
+        @test_throws DomainError ForwardDiff.derivative(0.0) do t
+            logpdf(reparameterise(D; at(t)...), 0.7)
+        end
+    end
+    # No overdispersion is valid: it is the Poisson.
+    for slope in (-1.0, 1.0)
+        f(t) = logpdf(
+            reparameterise(
+                NegativeBinomial; mean = 5.0, overdispersion = slope * t
+            ), 3
+        )
+        # d/da at a = 0 is ((y - mean)^2 - y) / 2.
+        @test ForwardDiff.derivative(f, 0.0) ≈ slope * 0.5
+    end
 end

@@ -107,20 +107,38 @@ function to_native(
     )
     mean, a = vals
     p = 1 / (1 + a * mean)
-    return NegativeBinomial(1 / a, p; check_args = false)
+    return _native_negbin(1 / a, p, mean)
 end
 
-# `a = 0` is the Poisson limit, not a NegativeBinomial: `r = 1 / a`
-# diverges, so it is rejected alongside `a < 0`. `isfinite(1 / a)` also
-# catches `a` small enough to underflow the division without being
-# exactly zero (measured: `a = 1e-320` gives `r = Inf`).
+# `p` is rounded, so the native mean is off by up to about `r * eps`. That grows
+# without limit close to a Poisson, so past `r * eps = sqrt(eps)` this raises
+# instead of giving a wrong law. At a mean of 0, `p` is exactly 1 and nothing is
+# lost. The density does not come through here (see negbin.jl).
+function _native_negbin(r, p, mean)
+    _native_holds(primal(r), primal(mean)) || _throw_near_poisson(r, mean)
+    return NegativeBinomial(r, p; check_args = false)
+end
+function _native_holds(r, mean)
+    return r * sqrt(eps(typeof(r))) <= 1 || (iszero(mean) && isfinite(r))
+end
+@noinline function _throw_near_poisson(r, mean)
+    throw(
+        DomainError(
+            (; mean, dispersion = r),
+            "this NegativeBinomial is too close to a Poisson for its native " *
+                "parameters; use the reparameterised distribution itself, " *
+                "whose density, cdf, quantile, moments and draws still work"
+        )
+    )
+end
+
+# `a = 0` is the Poisson limit, and a mean of 0 puts all the mass at 0.
 function valid_moments(
         ::Type{NegativeBinomial},
         ::Val{(:mean, :overdispersion)}, vals
     )
     mean, a = vals
-    return isfinite(mean) && isfinite(a) && mean > 0 && a > 0 &&
-        isfinite(1 / a)
+    return isfinite(mean) && isfinite(a) && mean >= 0 && a >= 0
 end
 
 # NegativeBinomial by mean and dispersion, the reciprocal of overdispersion:
@@ -136,7 +154,7 @@ function to_native(
     )
     dispersion, mean = vals
     p = dispersion / (dispersion + mean)
-    return NegativeBinomial(dispersion, p; check_args = false)
+    return _native_negbin(dispersion, p, mean)
 end
 
 function valid_moments(
@@ -144,8 +162,8 @@ function valid_moments(
         ::Val{(:dispersion, :mean)}, vals
     )
     dispersion, mean = vals
-    return isfinite(dispersion) && isfinite(mean) && dispersion > 0 &&
-        mean > 0
+    return isfinite(mean) && mean >= 0 && dispersion > 0 &&
+        isfinite(1 / dispersion)
 end
 
 # Exponential by rate: the native `Exponential(θ)` takes the scale, so
@@ -293,14 +311,35 @@ end
 # `digamma` is increasing and `1 + 2u > 1 + u` for `u > 0`: the CV is a
 # strictly decreasing, bijective function of the shape, so any
 # sign-changing bracket finds the unique root safely.
+#
+# For a small `u` the two terms nearly cancel, which loses most digits in
+# Float32, so it uses the series of logΓ(1 + x) there: the terms in `u^n` are
+# (-1)^n ζ(n) (2^n - 2) / n, from n = 2. Float64 has digits to spare and keeps
+# the direct form, because the series there makes an Enzyme bug crash Julia for
+# a reverse-mode Hessian.
+const _WEIBULL_SERIES = ntuple(12) do i
+    n = i + 1
+    (-1)^n * zeta(n) * (2.0^n - 2) / n
+end
+const _WEIBULL_SLOPE_SERIES = ntuple(i -> (i + 1) * _WEIBULL_SERIES[i], 12)
+
+function _use_weibull_series(u)
+    return eps(typeof(primal(u))) > 1.0e-10 && u < 0.02
+end
+
 function _weibull_residual(s, vals)
     mean, sd = vals
     u = exp(-s)
-    return loggamma(1 + 2u) - 2 * loggamma(1 + u) - log1p((sd / mean)^2)
+    log_ratio = _use_weibull_series(u) ?
+        u^2 * evalpoly(u, oftype.(u, _WEIBULL_SERIES)) :
+        loggamma(1 + 2u) - 2 * loggamma(1 + u)
+    return log_ratio - log1p((sd / mean)^2)
 end
 
 function _weibull_deriv(s, vals)
     u = exp(-s)
+    _use_weibull_series(u) &&
+        return -u^2 * evalpoly(u, oftype.(u, _WEIBULL_SLOPE_SERIES))
     return 2u * (digamma(1 + u) - digamma(1 + 2u))
 end
 

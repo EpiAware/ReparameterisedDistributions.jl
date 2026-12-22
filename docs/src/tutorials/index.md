@@ -75,6 +75,10 @@ Asking for one raises.
 `Weibull(mean, sd)` has no exact closed form.
 Its gradient stays exact under automatic differentiation.
 
+`NegativeBinomial` computes its density, distribution function, moments and draws from the mean and overdispersion directly.
+They stay accurate as the overdispersion falls to zero, where the distribution is the Poisson.
+`native` raises an error close to a Poisson, because the native parameters cannot hold the distribution there.
+
 A family is registered with two methods, documented in [Adding a reparameterisation](@ref adding-a-reparameterisation), with the reference in [Public API](@ref public-api).
 
 ## Rescaling a moment
@@ -101,6 +105,25 @@ mean(rescale(nb, 3.0))
 parameters.
 Naming one that is not registered for `d`'s family raises a `DomainError`
 rather than applying the factor under different semantics.
+
+## GLM likelihoods
+
+`GLMDistribution` is the likelihood of a generalised linear model: the distribution of an observation vector given covariates `X`.
+It can sit on the left of `~` in a Turing model.
+
+```@example getting-started
+using ReparameterisedDistributions: GLMDistribution
+
+X = [0.5; -0.5; 0.0; 1.0;;]
+glm = GLMDistribution(
+    NegativeBinomial, X, [0.3]; intercept = 1.0, dispersion = 5.0
+)
+
+logpdf(glm, [3, 2, 4, 5])
+```
+
+Poisson and NegativeBinomial with the log link, Normal with the identity link and Bernoulli with the logit link are fast.
+`Gamma`, `LogNormal`, `Beta`, `InverseGaussian` and `Weibull` also work, given a `link`.
 
 ## Learning more
 
