@@ -227,6 +227,44 @@ end
     end
 end
 
+@testitem "NegativeBinomial cdf at large means and counts" setup = [
+    NegBinExact,
+] begin
+    ms = (10.0, 104.0, 1.0e4, 1.0e6, 1.0e8, 1.0e12)
+    for m in ms, a in (0.0, 1.0e-8, 1.0e-4, 0.01, 0.5, 1.0, 3.0, 1.0e4),
+            f in (0.5, 0.97, 1.0, 1.03, 2.0, 20.0)
+        d = by_a(m, a)
+        y = floor(Int, m * f)
+        # The native cdf is accurate to about 1e-9 away from a Poisson.
+        if a >= 1.0e-4
+            @test cdf(d, y) ≈ cdf(native(d), y) rtol = 1.0e-7
+            @test ccdf(d, y) ≈ ccdf(native(d), y) rtol = 1.0e-7
+        end
+        # The derivative by the mean has a closed form.
+        slope = ForwardDiff.derivative(m -> cdf(by_a(m, a), y), m)
+        sd = std(d)
+        @test slope * sd ≈ -(y + 1) * pdf(d, y + 1) / m * sd atol = 1.0e-9
+    end
+    # At an overdispersion of 1 this is a geometric distribution, with
+    # P(Y > y) = (m / (1 + m))^(y + 1).
+    for m in ms, f in (0.5, 1.0, 3.0, 20.0)
+        y = floor(Int, m * f)
+        d = by_a(m, 1.0)
+        log_tail = -(y + 1) * log1p(inv(m))
+        @test logccdf(d, y) ≈ log_tail
+        @test cdf(d, y) ≈ -expm1(log_tail)
+        # The derivative by overdispersion against a difference around 1, where
+        # 1 / a stops being a whole number.
+        slope = ForwardDiff.derivative(a -> cdf(by_a(m, a), y), 1.0)
+        h = 1.0e-4
+        diff = (cdf(by_a(m, 1 + h), y) - cdf(by_a(m, 1 - h), y)) / 2h
+        @test slope ≈ diff atol = 1.0e-7
+    end
+    # A fraction that does not settle is an error, not a NaN.
+    @test_throws "did not converge" ReparameterisedDistributions.
+    _continued_fraction(i -> NaN, i -> NaN, 0)
+end
+
 @testitem "NegativeBinomial cdf between counts and at the ends" setup = [
     NegBinExact,
 ] begin
@@ -260,6 +298,9 @@ end
         end
         for q in (0.0, 1.0e-6, 0.1, 0.5, 0.99)
             @test quantile(d, q) == quantile(poisson, q)
+        end
+        for q in (1.0, 1.5, -0.1, NaN)
+            @test_throws DomainError quantile(d, q)
         end
         @test mode(d) == mode(poisson)
         @test skewness(d) ≈ skewness(poisson)
@@ -297,6 +338,22 @@ end
                 1.0e-7
             @test slopes(low..., y) ≈ slopes(high..., y) rtol = 1.0e-7
         end
+    end
+    # The cdf on either side of each change of method, by the count, the mean
+    # and the overdispersion.
+    for (m, a, y) in (
+            (100.0, 0.01, 90), (1000.0, 0.5, 100), (1000.0, 0.5, 101),
+            (500.0, 10.0, 150), (1000.0, 0.02, 1000), (1000.0, 0.02, 999),
+        )
+        slope(m, a) = ForwardDiff.gradient(p -> cdf(by_a(p...), y), [m, a])
+        for (dm, da) in ((1.0e-9, 0.0), (0.0, 1.0e-9))
+            low = (m * (1 - dm), a * (1 - da))
+            high = (m * (1 + dm), a * (1 + da))
+            @test cdf(by_a(low...), y) ≈ cdf(by_a(high...), y) rtol = 1.0e-6
+            @test slope(low...) ≈ slope(high...) rtol = 1.0e-6
+        end
+        d = by_a(m, a)
+        @test cdf(d, y) - cdf(d, y - 1) ≈ pdf(d, y) rtol = 1.0e-9
     end
     for m in (0.3, 10.0, 1.0e6), q in (0.01, 0.5, 0.975)
         @test quantile(by_a(m, 1.49e-8), q) == quantile(by_a(m, 1.5e-8), q)
