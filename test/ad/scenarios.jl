@@ -180,7 +180,11 @@ end
             [0.0, 0.3, 1.0], [1.0, 0.6, 2.0], [0.0, 0.3, -1.0],
         ),
     )
-    @testset "$(D) by $(names)" for (D, names, points...) in cases
+    @testset "$(D) by $(names)" for (D, names, valid, other, invalid) in cases
+        # Each parameter at zero is a boundary, where ForwardDiff's comparisons
+        # look at the derivative.
+        zeroed = map(i -> setindex!(copy(valid), 0.0, i), eachindex(valid))
+        points = (valid, other, invalid, zeroed...)
         x = D == Beta ? 0.4 : D == NegativeBinomial ? 3 : 0.7
         build(p) = reparameterise(
             D; NamedTuple{names}(Tuple(p))..., check_args = false
@@ -200,8 +204,11 @@ end
                     out = ReverseDiff.DiffResults.GradientResult(p)
                     ReverseDiff.gradient!(out, tape, p)
                     @test ReverseDiff.DiffResults.value(out) ≈ target(p)
-                    @test ReverseDiff.DiffResults.gradient(out) ≈
-                        ForwardDiff.gradient(target, p)
+                    # A valid mean of zero can have an undefined slope.
+                    @test isapprox(
+                        ReverseDiff.DiffResults.gradient(out),
+                        ForwardDiff.gradient(target, p); nans = true
+                    )
                 end
             end
         end
