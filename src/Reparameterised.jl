@@ -582,7 +582,7 @@ function loglikelihood(
 end
 
 function loglikelihood(
-        d::Censored{<:_UnivariateWrapper}, x::AbstractArray{<:Real}
+        d::Distributions.Censored{<:_UnivariateWrapper}, x::AbstractArray{<:Real}
     )
     l, u = d.lower, d.upper
     inside(xi) = (l === nothing || primal(xi) > primal(l)) &&
@@ -594,8 +594,8 @@ function loglikelihood(
     total = zero(_restype(d.uncensored, zero(eltype(x))))
     length(within) + n_low + n_high == length(x) || return oftype(total, -Inf)
     isempty(within) || (total += loglikelihood(d.uncensored, within))
-    n_low == 0 || (total += n_low * logpdf(d, l))
-    n_high == 0 || (total += n_high * logpdf(d, u))
+    l === nothing || n_low == 0 || (total += n_low * logpdf(d, l))
+    u === nothing || n_high == 0 || (total += n_high * logpdf(d, u))
     return total
 end
 
