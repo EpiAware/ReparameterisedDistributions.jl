@@ -527,6 +527,8 @@ truncated(d::_UnivariateWrapper, l::Real, ::Nothing) = _truncated(d, l, nothing)
 truncated(d::_UnivariateWrapper, ::Nothing, u::Real) = _truncated(d, nothing, u)
 
 function _truncated(d::Reparameterised{D, names}, l, u) where {D, names}
+    l === nothing || u === nothing || l <= u ||
+        error("the lower bound must be less or equal than the upper bound")
     lower, upper = Val(l !== nothing), Val(u !== nothing)
     args = promote(_given(l)..., _given(u)..., d.vals...)
     terms = _steps(Val(5), args) do args
@@ -549,13 +551,52 @@ function _truncation(
     ) where {D, names}
     l, rest = _split(lower, args)
     u, vals = _split(upper, rest)
-    T = eltype(args)
-    _valid(D, Val(names), vals) ||
-        return (T(-Inf), zero(T), one(T), one(T), zero(T))
-    # The method Distributions has for any distribution.
-    signature = Tuple{UnivariateDistribution, typeof(l), typeof(u)}
-    t = invoke(truncated, signature, _reparameterised(D, names, vals), l, u)
+    _valid(D, Val(names), vals) || return _whole(eltype(args))
+    d = _reparameterised(D, names, vals)
+    # A bound at or past the edge of the support cuts nothing off. It is dropped
+    # because the log of a probability of 0 has no finite derivative.
+    cuts_low = l !== nothing && primal(l) > primal(minimum(d))
+    cuts_high = u !== nothing && primal(u) < primal(maximum(d))
+    return cuts_low ? (cuts_high ? _cut(d, l, u) : _cut(d, l, nothing)) :
+        (cuts_high ? _cut(d, nothing, u) : _whole(eltype(args)))
+end
+
+_whole(::Type{T}) where {T} = (T(-Inf), zero(T), one(T), one(T), zero(T))
+
+# From the method Distributions has for any distribution.
+function _cut(d, l::L, u::U) where {L, U}
+    t = invoke(truncated, Tuple{UnivariateDistribution, L, U}, d, l, u)
     return (t.loglcdf, t.lcdf, t.ucdf, t.tp, t.logtp)
+end
+
+# Scoring many observations converts the parameters once. The Distributions
+# methods convert them again for each observation.
+function loglikelihood(
+        d::Truncated{<:_UnivariateWrapper}, x::AbstractArray{<:Real}
+    )
+    l, u = d.lower, d.upper
+    total = loglikelihood(d.untruncated, x) - length(x) * d.logtp
+    inside(xi) = (l === nothing || primal(xi) >= primal(l)) &&
+        (u === nothing || primal(xi) <= primal(u))
+    return all(inside, x) ? total : oftype(total, -Inf)
+end
+
+function loglikelihood(
+        d::Censored{<:_UnivariateWrapper}, x::AbstractArray{<:Real}
+    )
+    l, u = d.lower, d.upper
+    inside(xi) = (l === nothing || primal(xi) > primal(l)) &&
+        (u === nothing || primal(xi) < primal(u))
+    at(bound) = xi -> bound !== nothing && primal(xi) == primal(bound)
+    within = filter(inside, x)
+    n_low = count(at(l), x)
+    n_high = u === nothing || at(l)(u) ? 0 : count(at(u), x)
+    total = zero(_restype(d.uncensored, zero(eltype(x))))
+    length(within) + n_low + n_high == length(x) || return oftype(total, -Inf)
+    isempty(within) || (total += loglikelihood(d.uncensored, within))
+    n_low == 0 || (total += n_low * logpdf(d, l))
+    n_high == 0 || (total += n_high * logpdf(d, u))
+    return total
 end
 
 # `typeof(d)(params(d)...)` cannot rebuild `Reparameterised` because the family

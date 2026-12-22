@@ -115,6 +115,31 @@ module ADFixtures
     # The observations and the bounds of a truncation.
     _truncation(l, u) = (Constant(_OBS), Constant(l), Constant(u))
 
+    const _BOUNDED = [2.5, 4.0, 7.5, 12.0, 20.0]
+    const _BOUNDED_COUNTS = [0, 2, 5, 11, 20]
+    # Many observations between two bounds, of which 0 cuts nothing off.
+    _bounded_loglik(θ, obs, cut, D) = loglikelihood(
+        cut(
+            reparameterise(D; mean = θ[1], sd = θ[2], check_args = false),
+            0.0, 20.0
+        ), obs
+    )
+    _bounded_counts(θ, obs) = loglikelihood(
+        truncated(
+            reparameterise(
+                NegativeBinomial;
+                mean = θ[1], overdispersion = θ[2], check_args = false
+            ), 0, 20
+        ), obs
+    )
+    _inside_loglik(θ, obs) = loglikelihood(
+        truncated(
+            reparameterise(
+                Weibull; mean = θ[1], sd = θ[2], check_args = false
+            ), 2.0, 30.0
+        ), obs
+    )
+
     # Truncated below, above or on both sides.
     function _truncated_loglik(θ, obs, lower, upper)
         d = truncated(
@@ -345,6 +370,27 @@ module ADFixtures
             (
                 "censored(Gamma(mean, sd)) loglik", _gamma_censored_loglik,
                 [8.0, 3.0], reals,
+            ),
+            (
+                "truncated(InverseGaussian(mean, sd)) from 0", _bounded_loglik,
+                [4.0, 2.0],
+                (
+                    Constant(_BOUNDED), Constant(truncated),
+                    Constant(InverseGaussian),
+                ),
+            ),
+            (
+                "censored(Weibull(mean, sd)) from 0", _bounded_loglik,
+                [8.0, 3.0],
+                (Constant(_BOUNDED), Constant(censored), Constant(Weibull)),
+            ),
+            (
+                "truncated(NegativeBinomial(mean, overdispersion)) from 0",
+                _bounded_counts, [4.0, 0.5], (Constant(_BOUNDED_COUNTS),),
+            ),
+            (
+                "truncated(Weibull(mean, sd)) both", _inside_loglik,
+                [8.0, 3.0], (Constant(_BOUNDED),),
             ),
             (
                 "truncated(Gamma(mean, shape)) below", _truncated_loglik,

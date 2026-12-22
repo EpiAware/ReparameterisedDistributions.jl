@@ -42,3 +42,56 @@ end
         @test_throws DomainError rand(t(bad))
     end
 end
+
+@testitem "truncated and censored score many observations at once" begin
+    using ReparameterisedDistributions, Distributions, Roots
+    using ReparameterisedDistributions: Reparameterised
+    distributions = (
+        reparameterise(Gamma; mean = 8.0, sd = 3.0),
+        reparameterise(Weibull; mean = 8.0, sd = 3.0),
+        reparameterise(Beta; mean = 0.3, sd = 0.1),
+        reparameterise(NegativeBinomial; mean = 8.0, dispersion = 2.0),
+    )
+    bounds = ((2, nothing), (nothing, 12), (2, 12), (0, 12), (0, nothing))
+    for d in distributions, cut in (truncated, censored), bound in bounds
+        # The Beta has its support between 0 and 1.
+        scale = d isa Reparameterised{Beta} ? 20 : 1
+        l, u = map(b -> b === nothing ? nothing : b / scale, bound)
+        x = d isa Reparameterised{Beta} ? [0.1, 0.25, 0.6] : [2, 5, 12]
+        t = cut(d, l, u)
+        native_t = cut(native(d), l, u)
+        for obs in (x, x[2:2], x[1:1], x[[3, 3, 1]], [x; 100])
+            @test loglikelihood(t, obs) ≈ sum(xi -> logpdf(native_t, xi), obs)
+        end
+    end
+    # Bounds at the same point leave one value, which has all the probability.
+    d = first(distributions)
+    @test loglikelihood(censored(d, 5, 5), [5, 5]) == 0
+    @test_throws ErrorException truncated(d, 12, 2)
+    @test_throws ErrorException truncated(d, 0, -2)
+end
+
+@testitem "A bound at the edge of the support has a finite gradient" begin
+    using ReparameterisedDistributions, Distributions, ForwardDiff
+    cases = (
+        (Exponential, (:rate,), [0.5], (0, 20), 3.0),
+        (InverseGaussian, (:mean, :sd), [4.0, 2.0], (0, 20), 3.0),
+        (Beta, (:mean, :sd), [0.3, 0.1], (0, 1), 0.4),
+        (Beta, (:mean, :sd), [0.3, 0.1], (0.1, 1), 0.4),
+        (NegativeBinomial, (:mean, :overdispersion), [4.0, 0.5], (0, 20), 3),
+        (NegativeBinomial, (:mean, :overdispersion), [4.0, 0.5], (-1, 20), 3),
+        (Gamma, (:mean, :sd), [8.0, 3.0], (-Inf, Inf), 3.0),
+    )
+    for (D, names, p, (l, u), x) in cases
+        build(p) = reparameterise(D; NamedTuple{names}(Tuple(p))...)
+        # The same law written without the bound that cuts nothing off.
+        l_kept = l > minimum(build(p)) ? l : nothing
+        u_kept = u < maximum(build(p)) ? u : nothing
+        with(p) = logpdf(truncated(build(p), l, u), x)
+        without(p) = logpdf(truncated(build(p), l_kept, u_kept), x)
+        @test with(p) ≈ without(p)
+        g = ForwardDiff.gradient(with, p)
+        @test all(isfinite, g)
+        @test g ≈ ForwardDiff.gradient(without, p)
+    end
+end
