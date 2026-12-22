@@ -69,6 +69,151 @@ end
     @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
 end
 
+# A GLM whose sparse X depends on a parameter: Enzyme reverse mode cannot add
+# into a sparse shadow of X, so it raises a clear error rather than returning a
+# zero derivative for X. Forward mode differentiates it.
+@testitem "GLM with an active sparse X under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using SparseArrays: sparse
+    using ReparameterisedDistributions: GLMDistribution
+    f(θ) = ADFixtures.logpdf(
+        GLMDistribution(
+            ADFixtures.Poisson, sparse(ADFixtures._GLM_X .* [1.0 θ[4]]),
+            θ[1:2]; intercept = θ[3]
+        ),
+        ADFixtures._GLM_COUNTS
+    )
+    θ = [0.3, -0.2, 0.5, 1.5]
+    ref = DifferentiationInterface.gradient(f, ADTypes.AutoForwardDiff(), θ)
+    fwd = ADTypes.AutoEnzyme(mode = Enzyme.Forward)
+    @test DifferentiationInterface.gradient(f, fwd, θ) ≈ ref
+    rev = ADTypes.AutoEnzyme(mode = Enzyme.Reverse)
+    @test_throws ArgumentError DifferentiationInterface.gradient(f, rev, θ)
+end
+
+# The fixtures differentiate every parameter at once and use the result. These
+# cover the other two ways Enzyme calls the GLM rules: one forward direction,
+# and a log-density that is computed but does not affect the gradient.
+@testitem "GLM, one direction or unused value, under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    fwd = ADTypes.AutoEnzyme(mode = Enzyme.Forward)
+    rev = ADTypes.AutoEnzyme(mode = Enzyme.Reverse)
+    glms = filter(s -> startswith(s.name, "GLM"), ADFixtures.scenarios())
+    @test !isempty(glms)
+    @testset "$(s.name)" for s in glms
+        f, θ, contexts = s.f, s.x, s.contexts
+        v = collect(range(1.0, -2.0; length = length(θ)))
+        ref = DifferentiationInterface.gradient(
+            f, ADTypes.AutoForwardDiff(), θ, contexts...
+        )
+        dir = DifferentiationInterface.pushforward(
+            f, fwd, θ, (v,), contexts...
+        )
+        @test only(dir) ≈ sum(ref .* v)
+        unused(θ, c...) = f(θ, c...) > -Inf ? sum(abs2, θ) : zero(eltype(θ))
+        @test DifferentiationInterface.gradient(
+            unused, rev, θ, contexts...
+        ) ≈ 2 .* θ
+    end
+end
+
+# Every GLM under Enzyme with and without runtime activity, whatever the
+# fixtures' backends use, and with the sd or dispersion held constant. Runtime
+# activity marks constant data by reusing it as its own shadow, so the data must
+# come back unchanged.
+@testitem "GLM gradients under Enzyme's activity modes" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    modes = (
+        Enzyme.Forward, Enzyme.Reverse,
+        Enzyme.set_runtime_activity(Enzyme.Forward),
+        Enzyme.set_runtime_activity(Enzyme.Reverse),
+    )
+    gradient = DifferentiationInterface.gradient
+    glms = filter(s -> startswith(s.name, "GLM"), ADFixtures.scenarios())
+    @test !isempty(glms)
+    @testset "$(s.name)" for s in glms
+        ref = gradient(s.f, ADTypes.AutoForwardDiff(), s.x, s.contexts...)
+        data = deepcopy([c.data for c in s.contexts])
+        for mode in modes
+            backend = ADTypes.AutoEnzyme(; mode)
+            @test gradient(s.f, backend, s.x, s.contexts...) ≈ ref
+            @test [c.data for c in s.contexts] == data
+        end
+    end
+
+    fixed_sd(θ, X, y, sd) = ADFixtures._glm_normal([θ; sd], X, y)
+    fixed_dispersion(θ, X, y, k) = ADFixtures._glm_negbin([θ; k], X, y)
+    @testset "constant $(name)" for (name, f, y) in (
+            ("sd", fixed_sd, ADFixtures._GLM_REALS),
+            ("dispersion", fixed_dispersion, ADFixtures._GLM_COUNTS),
+        )
+        θ = [0.3, -0.2, 0.5]
+        data = DifferentiationInterface.Constant.((ADFixtures._GLM_X, y, 0.8))
+        ref = gradient(f, ADTypes.AutoForwardDiff(), θ, data...)
+        for mode in modes
+            backend = ADTypes.AutoEnzyme(; mode)
+            @test gradient(f, backend, θ, data...) ≈ ref
+        end
+    end
+end
+
+# The coefficients and covariates are overwritten after the log-density, so a
+# reverse pass that read them again would get the wrong values.
+@testitem "GLM with overwritten inputs under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using ReparameterisedDistributions: GLMDistribution
+    function f(θ)
+        X = ADFixtures._GLM_X .* θ[4]
+        beta = θ[1:2]
+        offset = ADFixtures._GLM_OFFSET .* θ[3]
+        d = GLMDistribution(ADFixtures.Poisson, X, beta; offset)
+        value = ADFixtures.logpdf(d, ADFixtures._GLM_COUNTS)
+        X .= 0
+        beta .= 0
+        offset .= 0
+        return value
+    end
+    θ = [0.3, -0.2, 0.5, 1.5]
+    ref = DifferentiationInterface.gradient(f, ADTypes.AutoForwardDiff(), θ)
+    for mode in (Enzyme.Reverse, Enzyme.set_runtime_activity(Enzyme.Reverse))
+        backend = ADTypes.AutoEnzyme(; mode)
+        @test DifferentiationInterface.gradient(f, backend, θ) ≈ ref
+    end
+end
+
+# Several forward directions at once, with every input of the linear predictor
+# active.
+@testitem "GLM with all inputs active under batched Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward,
+] setup = [ADHelpers] begin
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: GLMDistribution
+    function loglik(X, beta, intercept, offset)
+        d = GLMDistribution(ADFixtures.Poisson, X, beta; intercept, offset)
+        return ADFixtures.logpdf(d, ADFixtures._GLM_COUNTS)
+    end
+    X, offset = Matrix(ADFixtures._GLM_X), ADFixtures._GLM_OFFSET
+    x = (X, [0.3, -0.2], 0.5, offset)
+    @testset "$(n) directions" for n in 1:4
+        dirs = ntuple(k -> map(z -> z .* (0.1 * k) .+ 0.2, x), n)
+        dual = n == 1 ? Enzyme.Duplicated : Enzyme.BatchDuplicated
+        args = ntuple(4) do i
+            tangents = map(d -> d[i], dirs)
+            dual(x[i], n == 1 ? only(tangents) : tangents)
+        end
+        got = only(Enzyme.autodiff(Enzyme.Forward, loglik, args...))
+        for (g, d) in zip(n == 1 ? (only(got),) : values(got), dirs)
+            @test g ≈ ForwardDiff.derivative(0.0) do t
+                loglik(map((z, dz) -> z .+ t .* dz, x, d)...)
+            end
+        end
+    end
+end
+
 # A tape recorded at one point and replayed at others. ReverseDiff keeps the
 # branches it recorded, so a density that chooses its formula from the parameters
 # has to be one step on the tape. The points take different formulas.
@@ -95,6 +240,9 @@ end
             ("logpdf", x -> sum(y -> ADFixtures.logpdf(by_a(x), y), counts)),
             ("dispersion", x -> ADFixtures.logpdf(by_k(x), 100)),
             ("loglikelihood", x -> ADFixtures.loglikelihood(by_a(x), counts)),
+            ("cdf", x -> sum(y -> ADFixtures.cdf(by_a(x), y), counts)),
+            ("logcdf", x -> ADFixtures.logcdf(by_a(x), 100)),
+            ("logccdf", x -> ADFixtures.logccdf(by_a(x), 100)),
             ("one parameter", x -> ADFixtures.logpdf(by_a((x[1], 0.3)), 100)),
         )
         for start in points
@@ -185,9 +333,8 @@ end
         build(p) = reparameterise(
             D; NamedTuple{names}(Tuple(p))..., check_args = false
         )
-        # Distributions has no cdf for SkewNormal, and the native one for
-        # NegativeBinomial cannot be differentiated.
-        fs = D in (SkewNormal, NegativeBinomial) ? (logpdf, pdf) :
+        # Distributions has no cdf for SkewNormal.
+        fs = D == SkewNormal ? (logpdf, pdf) :
             (logpdf, pdf, cdf, logcdf, ccdf, logccdf)
         for f in (fs..., loglikelihood)
             at = f == loglikelihood ? [x, x] : x
@@ -218,4 +365,86 @@ end
     d = reparameterise(Gamma; mean = 8.0, sd = 2.0)
     @test ReverseDiff.gradient(x -> loglikelihood(d, x), [7.0, 9.0]) ≈
         ForwardDiff.gradient(x -> loglikelihood(d, x), [7.0, 9.0])
+end
+
+# The same for the GLMs, whose kernels also choose a formula by the parameters.
+@testitem "GLM on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: GLMDistribution
+    X = ADFixtures._GLM_X
+    glm(D, x; kw...) = GLMDistribution(
+        D, X, x[1:2]; intercept = x[3], check_args = false, kw...
+    )
+    function by_a(x)
+        d = glm(ADFixtures.NegativeBinomial, x; overdispersion = x[4])
+        return ADFixtures.logpdf(d, ADFixtures._GLM_COUNTS)
+    end
+    function by_k(x)
+        d = glm(ADFixtures.NegativeBinomial, x; dispersion = x[4])
+        return ADFixtures.logpdf(d, ADFixtures._GLM_COUNTS)
+    end
+    function normal(x)
+        d = glm(ADFixtures.Normal, x; sd = x[4])
+        return ADFixtures.logpdf(d, ADFixtures._GLM_REALS)
+    end
+    poisson(x) = ADFixtures.logpdf(
+        glm(ADFixtures.Poisson, x), ADFixtures._GLM_COUNTS
+    )
+    points = (
+        [0.3, -0.2, 0.5, 0.005], [0.3, -0.2, 0.5, 3.0], [1.0, 0.4, 5.0, 0.2],
+        [0.1, 0.1, 40.0, 0.5], [0.3, -0.2, -20.0, 1.0e3], [0.3, 0.2, 1.0, -1.0],
+    )
+    for f in (by_a, by_k, normal, poisson), start in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+        for x in points
+            g = ReverseDiff.gradient!(similar(x), tape, x)
+            @test g ≈ ForwardDiff.gradient(f, x)
+        end
+    end
+
+    # A link without a fast kernel. The last point gives an invalid mean, where
+    # the log-density is -Inf.
+    identity_link(D, y; kw...) = x -> ADFixtures.logpdf(
+        glm(D, x; link = identity, map(i -> x[i], values(kw))...), y
+    )
+    NegBin = ADFixtures.NegativeBinomial
+    counts, positive = ADFixtures._GLM_COUNTS, abs.(ADFixtures._GLM_REALS) .+ 1
+    points = (
+        [0.3, -0.2, 9.0, 0.5], [-0.1, 0.1, 5.0, 2.0], [0.1, 0.1, -9.0, 0.5],
+    )
+    for f in (
+                identity_link(ADFixtures.Poisson, counts),
+                identity_link(NegBin, counts; dispersion = 4),
+                identity_link(ADFixtures.Gamma, positive; sd = 4),
+                identity_link(ADFixtures.Weibull, positive; sd = 4),
+            ), start in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+        for x in points
+            out = ReverseDiff.DiffResults.GradientResult(x)
+            ReverseDiff.gradient!(out, tape, x)
+            @test ReverseDiff.DiffResults.value(out) ≈ f(x)
+            @test ReverseDiff.DiffResults.gradient(out) ≈
+                ForwardDiff.gradient(f, x)
+        end
+        @test f(last(points)) == -Inf
+    end
+    # The observations can be tracked as well, beside a constant predictor.
+    function by_y(z)
+        d = GLMDistribution(
+            ADFixtures.Gamma, X, [0.1, 0.1]; intercept = 5.0, link = identity,
+            sd = z[end], check_args = false
+        )
+        return ADFixtures.logpdf(d, z[1:(end - 1)])
+    end
+    points = ([positive; 2.0], [positive .+ 1; 3.0], [positive; -1.0])
+    for start in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(by_y, start))
+        for z in points
+            @test ReverseDiff.gradient!(similar(z), tape, z) ≈
+                ForwardDiff.gradient(by_y, z)
+        end
+    end
 end
