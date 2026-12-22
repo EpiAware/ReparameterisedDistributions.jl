@@ -112,6 +112,18 @@ function reparameterise(
     return _build(D, Val(keys(nt)), Tuple(nt); check_args = check_args)
 end
 
+function reparameterise(
+        ::Union{Truncated, Distributions.Censored}; kwargs...
+    )
+    throw(
+        ArgumentError(
+            "reparameterise the distribution first, and truncate or censor " *
+                "the result, e.g. " *
+                "truncated(reparameterise(Gamma; mean = 8.0, sd = 2.0); " *
+                "upper = 10.0)"
+        )
+    )
+end
 function reparameterise(d::Distribution; kwargs...)
     return reparameterise(Base.typename(typeof(d)).wrapper; kwargs...)
 end
@@ -427,13 +439,30 @@ julia> (nd isa LogNormal, round.(params(nd); digits = 4))
 - [`valid_moments`](@ref): the guard checked before this runs.
 "
 function to_native(::Type{D}, ::Val{names}, vals) where {D, names}
+    known = map(_listed, _registered(D))
     throw(
         ArgumentError(
-            "no reparameterisation of $(D) by $(collect(names)) is " *
-                "registered; the registered parameterisations are listed " *
-                "in the package docs"
+            "no reparameterisation of $(D) by $(_listed(names)) is " *
+                "registered; " * (
+                isempty(known) ? "the family has none" :
+                    "the family can be given by " * join(known, ", or by ")
+            )
         )
     )
+end
+
+_listed(names) = join(names, ", ", " and ")
+
+# The names a family is registered by.
+function _registered(::Type{D}) where {D}
+    found = Tuple{Vararg{Symbol}}[]
+    for m in methods(to_native, Tuple{Type{D}, Val, Any})
+        names = first(Base.unwrap_unionall(m.sig).parameters[3].parameters)
+        names isa Tuple && push!(found, names)
+    end
+    # The variance form exists for any family, but needs the one by `sd`.
+    (:mean, :sd) in found || filter!(!=((:mean, :var)), found)
+    return sort!(found)
 end
 
 # --- Distributions.jl interface --------------------------------------------

@@ -112,6 +112,12 @@ module ADFixtures
         return sum(x -> logpdf(d, x), obs)
     end
 
+    # Every variance form goes through one method.
+    function _gamma_meanvar_loglik(θ, obs)
+        d = reparameterise(Gamma; mean = θ[1], var = θ[2], check_args = false)
+        return loglikelihood(d, obs)
+    end
+
     # The (mean, shape) pair derives only the scale, so it is a different code path
     # from (mean, sd) and can break on its own.
     function _gamma_meanshape_loglik(θ, obs)
@@ -243,6 +249,10 @@ module ADFixtures
             ("LogNormal(mean, var) loglik", _meanvar_loglik, [8.0, 4.0], reals),
             ("LogNormal(mean, sd) cdf", _meansd_cdf, [8.0, 2.0], reals),
             ("Gamma(mean, sd) loglik", _gamma_meansd_loglik, [8.0, 3.0], reals),
+            (
+                "Gamma(mean, var) loglik", _gamma_meanvar_loglik, [8.0, 9.0],
+                reals,
+            ),
             (
                 "Gamma(mean, shape) loglik", _gamma_meanshape_loglik, [8.0, 3.0],
                 reals,

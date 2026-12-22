@@ -61,6 +61,8 @@ For `NegativeBinomial` by dispersion and mean the canonical order is `(:dispersi
 
 `params` reports the values in that same sorted order.
 
+A family registered by `(:mean, :sd)` can also be given by `mean` and `var`, with no further methods.
+
 ## A worked example
 
 `Laplace` is not registered by this package.
