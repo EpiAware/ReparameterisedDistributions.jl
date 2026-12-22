@@ -12,9 +12,10 @@
 # log1p(u) / u. At a small `u` only the series keeps the derivative's digits.
 function _log1p_ratio(u)
     abs(u) > 0.02 && return log1p(u) / u
-    return evalpoly(
+    series = evalpoly(
         u, (1, -1 / 2, 1 / 3, -1 / 4, 1 / 5, -1 / 6, 1 / 7, -1 / 8, 1 / 9)
     )
+    return oftype(u, series)
 end
 
 # ((1 + u) * log1p(u) - u) / u^2 for abs(u) <= 0.1, from the series of log1p in
@@ -22,7 +23,7 @@ end
 function _deviance_ratio(u)
     s = u / (2 + u)
     series = evalpoly(s * s, (1 / 3, 1 / 5, 1 / 7, 1 / 9, 1 / 11, 1 / 13))
-    return (1 + 2 * (1 + u) * s * series / (2 + u)) / (2 + u)
+    return oftype(u, (1 + 2 * (1 + u) * s * series / (2 + u)) / (2 + u))
 end
 
 # The error of Stirling's formula at x = 1 / z: loggamma(x) - (x - 1/2) * log(x)
@@ -30,26 +31,32 @@ end
 function _stirling_error(z)
     if z > 0.1
         x = inv(z)
-        return loggamma(x) - (x - one(x) / 2) * log(x) + x - log(2pi) / 2
+        err = loggamma(x) - (x - one(x) / 2) * log(x) + x - log(2pi) / 2
+        return oftype(z, err)
     end
-    return z * evalpoly(
+    series = evalpoly(
         z * z, (
             1 / 12, -1 / 360, 1 / 1260, -1 / 1680, 1 / 1188, -691 / 360360,
         )
     )
+    return oftype(z, z * series)
 end
 
 # The part of the log-density that depends on neither parameter:
-# y * log(y) - y - log(y!).
+# y * log(y) - y - log(y!). The small counts are looked up, for speed.
+const _SMALL_COUNT_TERMS = ntuple(
+    i -> i == 1 ? 0.0 : (i - 1) * log(i - 1) - (i - 1) - loggamma(i), 10
+)
 function _count_term(y)
-    iszero(y) && return zero(float(y))
-    return -log(2pi * y) / 2 - _stirling_error(inv(y))
+    y < 10 && return @inbounds _SMALL_COUNT_TERMS[Int(y) + 1]
+    return -log(2pi * y) / 2 - _stirling_error(inv(float(y)))
 end
 
 # The parts that do not depend on the mean, given `start = _stirling_error(a)`.
 function _dispersion_term(y, a, start)
     t = 1 + a * y
-    return _stirling_error(a / t) - start - log(t) / 2 + _count_term(y)
+    rest = _stirling_error(a / t) - start - log(t) / 2 + _count_term(y)
+    return oftype(t, rest)
 end
 
 # The log-density of the count `y` given the mean, the overdispersion `a` and
@@ -57,7 +64,8 @@ end
 function _negbin_logpdf(y, mean, a, start)
     m = a * mean
     iszero(y) && return -mean * _log1p_ratio(m)
-    iszero(mean) && return oftype(m, -Inf)
+    # ForwardDiff compares derivatives too, so test the value alone.
+    primal(mean) > 0 || return oftype(m, -Inf)
     t = a * y
     diff = y - mean
     v = a * diff / (1 + m)
@@ -73,7 +81,7 @@ function _negbin_logpdf(y, mean, a, start)
         # The Poisson deviance less what the overdispersion takes off it.
         poisson = abs(diff) < mean / 10 ?
             diff * (diff / mean) * _deviance_ratio(diff / mean) :
-            y * (log(y) - log(mean)) - diff
+            y * (oftype(mean, log(y)) - log(mean)) - diff
         excess = abs(v) < 0.1 ? diff * v * _deviance_ratio(v) :
             (1 + t) * log1p(v) / a - diff
         deviance = poisson - excess
@@ -93,6 +101,64 @@ function _negbin_logpdf_large(y, log_mean, a, start)
 end
 
 _is_count(y) = y >= 0 && isinteger(y)
+
+# --- The distribution function -----------------------------------------------
+
+# P(Y <= y) / P(Y = y), adding the ratios of neighbouring terms from `y` down.
+function _sum_below(y, mean, a)
+    m = a * mean
+    term = total = one(m)
+    for j in y:-1:1
+        term *= j * (1 + m) / (mean * (1 + (j - 1) * a))
+        total += term
+        term < 1.0e-20 * total && break
+    end
+    return total
+end
+
+# P(Y > y) / P(Y = y + 1) for y >= mean, as the continued fraction of the
+# incomplete beta function (Numerical Recipes, 6.4), with its terms in the mean
+# and `a` so that a = 0 gives the one for the Poisson.
+function _fraction_above(y, mean, a)
+    m = a * mean
+    r = mean / (1 + m)
+    n = y + 1
+    c = one(r)
+    d = h = inv(1 - r * (1 + n * a) / (n + 1))
+    tol = 4 * eps(typeof(primal(m)))
+    # When 1 / a is a whole number the value settles before its derivative does,
+    # so carry on for as long as the later terms take to die out.
+    left = 2 + min(ceil(Int, 10 * sqrt(1 + primal(m))), 10_000)
+    for i in 1:100_000
+        k = n + 2i
+        even = i * r * (1 - i * a) / ((k - 1) * k)
+        odd = -(n + i) * r * (1 + (n + i) * a) / (k * (k + 1))
+        for coef in (even, odd)
+            d = inv(1 + coef * d)
+            c = 1 + coef / c
+            h *= d * c
+        end
+        abs(d * c - 1) <= tol && (left -= 1)
+        left == 0 && return h
+    end
+    return oftype(h, NaN)
+end
+
+# The log of the smaller tail at the count `y`, and whether it is the lower one:
+# log P(Y <= y) below the mean and log P(Y > y) above it.
+function _negbin_tail(y, mean, a, ::Type{T}) where {T}
+    start = _stirling_error(a)
+    below = y < mean || y < 1
+    log_p = below ?
+        _negbin_logpdf(y, mean, a, start, T) + log(_sum_below(y, mean, a)) :
+        _negbin_logpdf(y + 1, mean, a, start, T) +
+        log(_fraction_above(y, mean, a))
+    # Rounding can take a probability of 1 just past it.
+    return below, convert(T, min(log_p, zero(log_p)))
+end
+
+# log(1 - exp(x)) for x <= 0.
+_log1mexp(x) = x > -0.7 ? log(-expm1(x)) : log1p(-exp(x))
 
 # --- The wrapper's methods, for both registered names ------------------------
 
@@ -147,6 +213,63 @@ function loglikelihood(d::_NegBinWrapper, y::AbstractArray{<:Real})
     return sum(yi -> _negbin_logpdf(yi, mean, a, start, T), y; init = zero(T))
 end
 
+# The distribution functions, from whichever tail is smaller. Between counts
+# they are those of the count below. Invalid parameters give 0, or -Inf for a
+# log.
+function _negbin_tail(d::_NegBinWrapper, x::Real)
+    T = _negbin_type(d, typeof(x))
+    y = x < 1.0e18 ? floor(Int, x) : floor(x)
+    return _negbin_tail(y, _mean_overdispersion(d)..., T)
+end
+
+for (f, lower, small, large) in (
+        (:cdf, true, :exp, :(x -> -expm1(x))),
+        (:ccdf, false, :exp, :(x -> -expm1(x))),
+        (:logcdf, true, :identity, :_log1mexp),
+        (:logccdf, false, :identity, :_log1mexp),
+    )
+    # The values where there is no probability and where there is all of it.
+    none, all = small == :exp ? (0, 1) : (-Inf, 0)
+    @eval function $f(d::_NegBinWrapper, x::Real)
+        T = _negbin_type(d, typeof(x))
+        _valid(d) || return convert(T, $none)
+        isnan(x) && return convert(T, NaN)
+        x < 0 && return convert(T, $(lower ? none : all))
+        isinf(x) && return convert(T, $(lower ? all : none))
+        below, log_p = _negbin_tail(d, x)
+        return below == $lower ? $small(log_p) : $large(log_p)
+    end
+end
+
+# The native quantile where the native parameters hold the law. Closer to a
+# Poisson, a search on the cdf from the Poisson's quantile, widened to match the
+# variance.
+function quantile(d::_NegBinWrapper, q::Real)
+    _valid(d) || native(d)
+    mean, a = map(primal, _mean_overdispersion(d))
+    _native_holds(inv(a), mean) && return quantile(native(d), q)
+    x = mean + (quantile(Poisson(mean), q) - mean) * sqrt(1 + a * mean)
+    high = max(round(Int, x), 0)
+    step = 1
+    while cdf(d, high) < q
+        high += step
+        step *= 2
+    end
+    low = high
+    step = 1
+    while low >= 0 && cdf(d, low) >= q
+        low -= step
+        step *= 2
+    end
+    # cdf(low) < q <= cdf(high), with everything below 0 having no probability.
+    low = max(low, -1)
+    while high - low > 1
+        mid = (low + high) ÷ 2
+        cdf(d, mid) < q ? (low = mid) : (high = mid)
+    end
+    return high
+end
+
 # The support is known without the native parameters.
 Base.minimum(::_NegBinWrapper) = 0
 Base.maximum(::_NegBinWrapper) = Inf
@@ -162,6 +285,22 @@ function var(d::_NegBinWrapper)
     _valid(d) || native(d)
     mean, a = _mean_overdispersion(d)
     return mean + a * mean^2
+end
+function mode(d::_NegBinWrapper)
+    _valid(d) || native(d)
+    mean, a = _mean_overdispersion(d)
+    return a < 1 ? floor(Int, mean * (1 - a)) : 0
+end
+modes(d::_NegBinWrapper) = [mode(d)]
+function skewness(d::_NegBinWrapper)
+    _valid(d) || native(d)
+    mean, a = _mean_overdispersion(d)
+    return (1 + 2 * a * mean) / sqrt(mean * (1 + a * mean))
+end
+function kurtosis(d::_NegBinWrapper)
+    _valid(d) || native(d)
+    mean, a = _mean_overdispersion(d)
+    return 6 * a + inv(mean * (1 + a * mean))
 end
 function Base.rand(rng::AbstractRNG, d::_NegBinWrapper)
     _valid(d) || native(d)

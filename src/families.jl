@@ -115,18 +115,19 @@ end
 # instead of giving a wrong law. At a mean of 0, `p` is exactly 1 and nothing is
 # lost. The density does not come through here (see negbin.jl).
 function _native_negbin(r, p, mean)
-    r0 = primal(r)
-    r0 * sqrt(eps(typeof(r0))) <= 1 || (iszero(mean) && isfinite(r0)) ||
-        _throw_near_poisson(r, mean)
+    _native_holds(primal(r), primal(mean)) || _throw_near_poisson(r, mean)
     return NegativeBinomial(r, p; check_args = false)
+end
+function _native_holds(r, mean)
+    return r * sqrt(eps(typeof(r))) <= 1 || (iszero(mean) && isfinite(r))
 end
 @noinline function _throw_near_poisson(r, mean)
     throw(
         DomainError(
             (; mean, dispersion = r),
             "this NegativeBinomial is too close to a Poisson for its native " *
-                "parameters; `logpdf`, `pdf`, `mean`, `var` and `rand` of the " *
-                "reparameterised distribution still work"
+                "parameters; use the reparameterised distribution itself, " *
+                "whose density, cdf, quantile, moments and draws still work"
         )
     )
 end
