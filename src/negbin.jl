@@ -5,15 +5,13 @@
 # the density and its gradient lose their digits. These are written in `a`
 # itself, so they stay accurate down to the Poisson limit.
 
-# log(1 + t) / t for t >= 0. The series, in s = t / (2 + t), keeps the
-# derivative accurate at a small `t` as well as the value.
-function _log1p_ratio(t)
-    t > 0.1 && return log1p(t) / t
+# log(1 + t) / t for t >= 0, given l = log(1 + t). At a small `t` the quotient
+# loses the digits of its derivative, so use the series in s = t / (2 + t).
+function _log1p_ratio(t, l)
+    t > 0.02 && return l / t
     s = t / (2 + t)
     w = s * s
-    series = 1 + 3w / 5 *
-        (1 + 5w / 7 * (1 + 7w / 9 * (1 + 9w / 11 * (1 + 11w / 13))))
-    return 1 - s + 2w / (2 + t) * series / 3
+    return 1 - s + 2w / (2 + t) * (1 + 3w / 5 * (1 + 5w / 7)) / 3
 end
 
 # The tail of Stirling's series at x = 1 / z: loggamma(x) - (x - 1/2) * log(x)
@@ -35,14 +33,19 @@ end
 #   y * log(mean) - log(y!) + sum(log(1 + k * a) for k in 0:(y - 1))
 #     - (y + 1 / a) * log(1 + a * mean).
 function _negbin_logpdf(y, log_mean, mean, a, log_a, start)
-    t = a * y
-    rising = a > 0.1 ? loggamma(y + inv(a)) - start + y * log_a :
-        y * (_log1p_ratio(t) - 1) + (y - one(t) / 2) * log1p(t) +
-        _stirling_tail(a / (1 + t)) - start
+    if a > 0.1
+        rising = loggamma(y + inv(a)) - start + y * log_a
+    else
+        t = a * y
+        lt = log1p(t)
+        rising = y * (_log1p_ratio(t, lt) - 1) + (y - one(t) / 2) * lt +
+            _stirling_tail(a / (1 + t)) - start
+    end
     m = a * mean
-    # A large mean may overflow, so work from its log there.
-    l = m > 0.1 ? log1pexp(log_mean + log_a) : log1p(m)
-    rate = m > 0.1 ? l / a : mean * _log1p_ratio(m)
+    # Past 1e100 the 1 is lost, and working from logs avoids an overflow.
+    big = m > 1.0e100
+    l = big ? log_mean + log_a : log1p(m)
+    rate = big ? l / a : mean * _log1p_ratio(m, l)
     # A zero count at a zero mean is the limit 0 * -Inf = 0.
     y_log_mean = iszero(y) ? zero(y * log_mean) : y * log_mean
     return y_log_mean - loggamma(y + 1) + rising - y * l - rate

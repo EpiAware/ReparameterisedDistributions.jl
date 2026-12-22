@@ -42,8 +42,6 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
 # already in this package's dependency closure through Distributions, so
 # this costs no new install and no new transitive package.
 using SpecialFunctions: digamma, loggamma
-# The NegativeBinomial log-density at a mean too large for its own exponential.
-using LogExpFunctions: log1pexp
 
 # AD-safe density/CDF hooks and backend-aware primal unwrapping (which also
 # ensures EpiAwareADTools' Enzyme extension is loaded alongside this package).
