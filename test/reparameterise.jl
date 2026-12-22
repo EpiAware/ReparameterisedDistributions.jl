@@ -140,7 +140,7 @@ end
             reparameterise(Gamma; mean = 8.0, sd = -1.0, check_args = false),
             reparameterise(Gamma; mean = 8.0, shape = -1.0, check_args = false),
             reparameterise(
-                NegativeBinomial; mean = 10.0, overdispersion = 0.0,
+                NegativeBinomial; mean = 10.0, overdispersion = -0.1,
                 check_args = false
             ),
             reparameterise(

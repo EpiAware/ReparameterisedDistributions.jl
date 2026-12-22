@@ -164,45 +164,37 @@ end
         -Inf
 end
 
-@testitem "GLM NegativeBinomial is accurate at any dispersion" setup = [
+@testitem "GLM NegativeBinomial matches its own density" setup = [
     GLMData,
 ] begin
-    using SpecialFunctions: loggamma
     using ForwardDiff
+    # The density itself is checked against BigFloat in negbin.jl.
     y = [0, 1, 3, 10, 100, 5000]
     eta = [-20.0, 0.0, 1.5, 2.0, 5.0, 9.0]
-    Z = zeros(length(y), 1)
-    glm(eta, k) = GLMDistribution(
-        NegativeBinomial, Z, [0.0]; offset = eta, dispersion = k
+    glm(eta; kw...) = GLMDistribution(
+        NegativeBinomial, zeros(length(eta), 1), [0.0]; offset = eta, kw...
     )
-    glm_a(eta, a) = GLMDistribution(
-        NegativeBinomial, Z, [0.0]; offset = eta, overdispersion = a
-    )
-    # The same log-density in 400-bit arithmetic, and its derivative with
-    # respect to log(k) from a difference small enough to be exact there.
-    function exact(k)
-        return sum(zip(y, big.(eta))) do (yi, ei)
-            loggamma(yi + k) - loggamma(big(yi) + 1) - loggamma(k) +
-                k * log(k) + yi * ei - (yi + k) * log(exp(ei) + k)
-        end
+    one_by_one(eta; kw...) = sum(zip(eta, y)) do (e, yi)
+        logpdf(reparameterise(NegativeBinomial; mean = exp(e), kw...), yi)
     end
-    setprecision(BigFloat, 400) do
-        h = big(10.0)^-50
-        for k in 10.0 .^ (-3:20)
-            value = Float64(exact(big(k)))
-            @test logpdf(glm(eta, k), y) ≈ value rtol = 1.0e-11
-            slope = (exact(k * exp(h)) - exact(k * exp(-h))) / 2h
-            ad = ForwardDiff.derivative(log(k)) do l
-                logpdf(glm(eta, exp(l)), y)
-            end
-            @test ad ≈ Float64(slope) rtol = 1.0e-9 atol = 1.0e-9
-            # By overdispersion, whose own gradient stays finite as it falls.
-            by_a = ForwardDiff.derivative(a -> logpdf(glm_a(eta, a), y), 1 / k)
-            @test by_a / k ≈ -Float64(slope) rtol = 1.0e-9
-        end
+    for a in [0.0; 10.0 .^ (-20:3)]
+        by_glm(p) = logpdf(glm(p[2:7]; overdispersion = p[1]), y)
+        by_each(p) = one_by_one(p[2:7]; overdispersion = p[1])
+        p = [a; eta]
+        @test by_glm(p) ≈ by_each(p)
+        @test ForwardDiff.gradient(by_glm, p) ≈
+            ForwardDiff.gradient(by_each, p)
+        k = inv(a)
+        @test logpdf(glm(eta; dispersion = k), y) ≈ by_glm(p)
     end
-    pois = GLMDistribution(Poisson, Z, [0.0]; offset = eta)
-    @test logpdf(glm(eta, 1.0e20), y) ≈ logpdf(pois, y)
+    pois = GLMDistribution(Poisson, zeros(6, 1), [0.0]; offset = eta)
+    @test logpdf(glm(eta; overdispersion = 0.0), y) ≈ logpdf(pois, y)
+
+    # exp(800) overflows, and the log-density there is linear in eta.
+    big_eta(e) = logpdf(glm([e]; overdispersion = 0.5), [3])
+    @test big_eta(800.0) ≈ big_eta(700.0) - 2 * 100
+    @test ForwardDiff.derivative(big_eta, 800.0) ≈ -2
+    @test logpdf(glm([800.0]; overdispersion = 0.0), [3]) == -Inf
 end
 
 @testitem "GLM takes a family as an instance" setup = [GLMData] begin

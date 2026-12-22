@@ -2,21 +2,22 @@
     using ReparameterisedDistributions, Distributions, ForwardDiff
     using SpecialFunctions: loggamma
 
-    # The log-density by mean and overdispersion in 600-bit arithmetic.
+    # The log-density by mean and overdispersion in arbitrary precision, and its
+    # derivatives from a relative step small enough to be exact there.
     function exact(y, m, a)
+        iszero(a) && return y * log(m) - m - loggamma(big(y) + 1)
         k = inv(a)
         return loggamma(y + k) - loggamma(big(y) + 1) - loggamma(k) +
             k * log(k) + y * log(m) - (y + k) * log(m + k)
     end
-    # Its derivatives, from a relative step small enough to be exact there.
-    step = big(10.0)^-70
-    function exact_dm(y, m, a)
-        h = m * step
-        return (exact(y, m + h, a) - exact(y, m - h, a)) / 2h
-    end
-    function exact_da(y, m, a)
-        h = a * step
-        return (exact(y, m, a + h) - exact(y, m, a - h)) / 2h
+    step = big(10.0)^-80
+    function exact_gradient(y, m, a)
+        dm = (exact(y, m * (1 + step), a) - exact(y, m * (1 - step), a)) /
+            (2 * m * step)
+        iszero(a) && return dm, ((y - m)^2 - y) / 2
+        da = (exact(y, m, a * (1 + step)) - exact(y, m, a * (1 - step))) /
+            (2 * a * step)
+        return dm, da
     end
     by_a(m, a) = reparameterise(
         NegativeBinomial; mean = m, overdispersion = a, check_args = false
@@ -24,51 +25,106 @@
     by_k(m, k) = reparameterise(
         NegativeBinomial; mean = m, dispersion = k, check_args = false
     )
+    counts = (0, 1, 5, 50, 1000, 8000, 1_000_000)
+    means = (1.0e-30, 1.0e-6, 0.3, 5.0, 104.0, 8000.0, 1.0e6, 1.0e8)
+    overdispersions = [0.0; 10.0 .^ (-22:4); 0.0999; 0.1001]
 end
 
 @testitem "NegativeBinomial density and gradient against BigFloat" setup = [
     NegBinExact,
 ] begin
-    close(x, y) = isapprox(x, Float64(y); rtol = 1.0e-10, atol = 1.0e-10)
-    setprecision(BigFloat, 600) do
-        for m in (1.0e-6, 0.3, 5.0, 100.0, 8000.0),
-                y in (0, 1, 5, 50, 1000), a in 10.0 .^ (-22:3)
-            M, A = big(m), big(a)
-            value, dm, da = exact(y, M, A), exact_dm(y, M, A), exact_da(y, M, A)
+    setprecision(BigFloat, 1000) do
+        for (T, tol) in ((Float64, 1.0e-12), (Float32, 1.0e-4)),
+                y in counts, m in T.(means), a in T.(overdispersions)
+            value = exact(y, big(m), big(a))
+            dm, da = exact_gradient(y, big(m), big(a))
+            # Relative to the answer, or absolute when it is below 1.
+            close(x, ref) = abs(x - ref) <= tol * max(1, abs(ref))
 
-            @test close(logpdf(by_a(m, a), y), value)
-            g = ForwardDiff.gradient(p -> logpdf(by_a(p...), y), [m, a])
+            f(p) = logpdf(by_a(p[1], p[2]), y)
+            g = ForwardDiff.gradient(f, [m, a])
+            @test f([m, a]) isa T
+            @test eltype(g) == T
+            @test close(f([m, a]), value)
             @test close(g[1], dm)
             @test close(g[2], da)
 
             # By dispersion k = 1 / a, on the log scale a sampler works on.
-            k = 1 / a
-            K = inv(big(k))
-            @test close(logpdf(by_k(m, k), y), exact(y, M, K))
-            slope = ForwardDiff.derivative(log(k)) do l
+            iszero(a) && continue
+            K = big(inv(a))
+            slope = ForwardDiff.derivative(log(inv(a))) do l
                 logpdf(by_k(m, exp(l)), y)
             end
-            @test close(slope, -K * exact_da(y, M, K))
+            @test close(logpdf(by_k(m, inv(a)), y), exact(y, big(m), inv(K)))
+            T == Float64 && @test abs(slope + da / K) <=
+                1.0e-10 * max(1, abs(da / K))
         end
     end
 end
 
-@testitem "NegativeBinomial tends to the Poisson" setup = [NegBinExact] begin
-    for m in (0.3, 5.0, 100.0), y in (0, 1, 5, 50)
-        poisson = logpdf(Poisson(m), y)
-        @test logpdf(by_a(m, 1.0e-18), y) ≈ poisson
-        @test logpdf(by_k(m, 1.0e18), y) ≈ poisson
-        # The slope in the overdispersion tends to ((y - m)^2 - y) / 2.
-        slope = ForwardDiff.derivative(a -> logpdf(by_a(m, a), y), 1.0e-16)
-        @test slope ≈ ((y - m)^2 - y) / 2 atol = 1.0e-8
+@testitem "NegativeBinomial in Float32 at a large count" setup = [
+    NegBinExact,
+] begin
+    setprecision(BigFloat, 1000) do
+        for (m, a) in ((1.0f6, 0.1f0), (1.0f8, 0.0999f0))
+            y = 1_000_000
+            g = ForwardDiff.gradient(p -> logpdf(by_a(p...), y), [m, a])
+            value = Float32(exact(y, big(m), big(a)))
+            dm, da = Float32.(exact_gradient(y, big(m), big(a)))
+            @test logpdf(by_a(m, a), y) ≈ value rtol = 1.0f-6
+            @test g[1] ≈ dm rtol = 1.0f-5 atol = 1.0f-9
+            @test g[2] ≈ da rtol = 1.0f-5
+            @test loglikelihood(by_a(m, a), [y, y]) ≈ 2 * value rtol = 1.0f-6
+        end
     end
-    # Moments and draws hold there too.
-    d = by_a(5.0, 1.0e-18)
-    @test mean(d) == 5.0
-    @test var(d) ≈ 5.0
-    draws = rand(d, 20_000)
-    @test mean(draws) ≈ 5.0 atol = 0.1
-    @test var(draws) ≈ 5.0 atol = 0.3
+end
+
+@testitem "NegativeBinomial at no overdispersion is the Poisson" setup = [
+    NegBinExact,
+] begin
+    for m in (0.3, 5.0, 100.0)
+        for d in (by_a(m, 0.0), by_k(m, Inf), by_a(m, 1.0e-320)),
+                y in (0, 1, 5, 50)
+            @test logpdf(d, y) ≈ logpdf(Poisson(m), y)
+            @test pdf(d, y) ≈ pdf(Poisson(m), y)
+        end
+        for y in (0, 1, 5, 50)
+            g = ForwardDiff.gradient(p -> logpdf(by_a(p...), y), [m, 0.0])
+            @test g ≈ [y / m - 1, ((y - m)^2 - y) / 2]
+        end
+    end
+    for d in (by_a(5.0, 0.0), by_a(5.0, 1.0e-18), by_k(5.0, Inf))
+        @test mean(d) == 5.0
+        @test var(d) ≈ 5.0
+        draws = rand(d, 20_000)
+        @test mean(draws) ≈ 5.0 atol = 0.1
+        @test var(draws) ≈ 5.0 atol = 0.3
+    end
+end
+
+@testitem "NegativeBinomial at a mean of zero" setup = [NegBinExact] begin
+    for d in (by_a(0.0, 0.5), by_a(0.0, 0.0), by_k(0.0, 2.0))
+        @test logpdf(d, 0) == 0
+        @test pdf(d, 0) == 1
+        @test logpdf(d, 3) == -Inf
+        @test mean(d) == var(d) == 0
+        @test rand(d) == 0
+    end
+    @test cdf(by_a(0.0, 0.5), 0) == 1
+    @test ForwardDiff.derivative(m -> logpdf(by_a(m, 0.5), 0), 0.0) == -1
+end
+
+@testitem "NegativeBinomial at a very large mean" setup = [NegBinExact] begin
+    setprecision(BigFloat, 2000) do
+        for m in (1.0e16, 1.0e200, 1.0e300), a in (1.0e-3, 1.0, 1.0e10),
+                y in (0, 3, 1000)
+            g = ForwardDiff.gradient(p -> logpdf(by_a(p...), y), [m, a])
+            dm, da = exact_gradient(y, big(m), big(a))
+            @test logpdf(by_a(m, a), y) ≈ Float64(exact(y, big(m), big(a)))
+            @test g[1] * m ≈ Float64(dm * m)
+            @test g[2] ≈ Float64(da)
+        end
+    end
 end
 
 @testitem "NegativeBinomial agrees with the native law" setup = [
@@ -83,10 +139,27 @@ end
         @test loglikelihood(d, collect(ys)) ≈ sum(logpdf.(nd, ys))
         @test mean(d) ≈ mean(nd)
         @test var(d) ≈ var(nd)
+        @test extrema(d) == extrema(nd)
         @test rand(Xoshiro(1), d) isa Integer
         @test (@inferred logpdf(d, 3)) isa Float64
         @test (@inferred loglikelihood(d, [3, 4])) isa Float64
     end
+end
+
+@testitem "NegativeBinomial raises where the native law fails" setup = [
+    NegBinExact,
+] begin
+    for d in (by_a(10.0, 0.0), by_a(10.0, 1.0e-9), by_k(10.0, 1.0e18))
+        @test_throws "too close to a Poisson" native(d)
+        @test_throws "too close to a Poisson" cdf(d, 3)
+        @test_throws "too close to a Poisson" quantile(d, 0.5)
+        @test_throws "too close to a Poisson" truncated(d, 1, 5)
+        @test insupport(d, 3)
+        @test !insupport(d, 2.5)
+    end
+    # A tiny mean on its own loses nothing that matters.
+    @test cdf(by_a(1.0e-20, 0.5), 0) == 1
+    @test cdf(by_a(10.0, 1.0e-6), 7) ≈ cdf(Poisson(10.0), 7) rtol = 1.0e-4
 end
 
 @testitem "NegativeBinomial outside its support or parameters" setup = [
@@ -98,7 +171,10 @@ end
         @test pdf(d, y) == 0
         @test loglikelihood(d, [3, y]) == -Inf
     end
-    for bad in (by_a(-1.0, 0.1), by_a(10.0, 0.0), by_k(10.0, 1.0e-320))
+    for bad in (
+            by_a(-1.0, 0.1), by_a(10.0, -0.1), by_a(10.0, Inf),
+            by_a(Inf, 0.1), by_k(10.0, 0.0), by_k(10.0, 1.0e-320),
+        )
         @test logpdf(bad, 3) == -Inf
         @test pdf(bad, 3) == 0
         @test loglikelihood(bad, [3, 4]) == -Inf
@@ -106,6 +182,4 @@ end
         @test_throws DomainError var(bad)
         @test_throws DomainError rand(bad)
     end
-    # A mean whose exponential overflows still has a finite log-density.
-    @test isfinite(logpdf(by_a(1.0e300, 0.5), 3))
 end

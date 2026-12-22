@@ -177,7 +177,7 @@ _overdispersion(o::NamedTuple{(:dispersion,)}) = inv(o.dispersion)
 # together with the mean, so it accepts any here.
 function _valid_others(::Type{<:NegativeBinomial}, o)
     a = _overdispersion(o)
-    return isfinite(a) && isfinite(inv(a)) && a > 0
+    return isfinite(a) && a >= 0
 end
 _valid_others(::Type{<:Normal}, o) = isfinite(o.sd) && o.sd > 0
 _valid_others(::Type, o) = true
@@ -329,16 +329,25 @@ function _glm_loglik(::Type{<:Poisson}, ::typeof(log), y, eta, o)
     return acc
 end
 
-# NegativeBinomial, log link: the density in src/negbin.jl, which tends to the
-# Poisson one as the dispersion grows.
+# NegativeBinomial, log link: the density in src/negbin.jl, which is the Poisson
+# one at no overdispersion. Past eta = 34 it works from eta, not from exp(eta),
+# which may overflow.
+function _negbin_log_term(y, eta, a, start)
+    if eta > 34 && a > exp(-eta)
+        return _negbin_logpdf_large(y, eta, a, start)
+    end
+    mean = exp(eta)
+    isfinite(mean) || return oftype(a * mean, -Inf)
+    return _negbin_logpdf(y, mean, a, start)
+end
 function _glm_loglik(::Type{<:NegativeBinomial}, ::typeof(log), y, eta, o)
     _valid_others(NegativeBinomial, o) || return _neg_inf(y, eta, o)
     (all(_is_count, y) && !_infinite(eta)) || return _neg_inf(y, eta, o)
     acc = zero(_neg_inf(y, eta, o))
     a = _overdispersion(o)
-    log_a, start = log(a), _negbin_start(a)
+    start = _stirling_error(a)
     for i in eachindex(y, eta)
-        acc += _negbin_logpdf(y[i], eta[i], exp(eta[i]), a, log_a, start)
+        acc += _negbin_log_term(y[i], eta[i], a, start)
     end
     return acc
 end

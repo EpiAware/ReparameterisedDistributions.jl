@@ -107,20 +107,37 @@ function to_native(
     )
     mean, a = vals
     p = 1 / (1 + a * mean)
-    return NegativeBinomial(1 / a, p; check_args = false)
+    return _native_negbin(1 / a, p, mean)
 end
 
-# `a = 0` is the Poisson limit, not a NegativeBinomial: `r = 1 / a`
-# diverges, so it is rejected alongside `a < 0`. `isfinite(1 / a)` also
-# catches `a` small enough to underflow the division without being
-# exactly zero (measured: `a = 1e-320` gives `r = Inf`).
+# `p` is rounded, so the native mean is off by up to about `r * eps`. That grows
+# without limit close to a Poisson, so past `r * eps = sqrt(eps)` this raises
+# instead of giving a wrong law. At a mean of 0, `p` is exactly 1 and nothing is
+# lost. The density does not come through here (see negbin.jl).
+function _native_negbin(r, p, mean)
+    r0 = primal(r)
+    r0 * sqrt(eps(typeof(r0))) <= 1 || (iszero(mean) && isfinite(r0)) ||
+        _throw_near_poisson(r, mean)
+    return NegativeBinomial(r, p; check_args = false)
+end
+@noinline function _throw_near_poisson(r, mean)
+    throw(
+        DomainError(
+            (; mean, dispersion = r),
+            "this NegativeBinomial is too close to a Poisson for its native " *
+                "parameters; `logpdf`, `pdf`, `mean`, `var` and `rand` of the " *
+                "reparameterised distribution still work"
+        )
+    )
+end
+
+# `a = 0` is the Poisson limit, and a mean of 0 puts all the mass at 0.
 function valid_moments(
         ::Type{NegativeBinomial},
         ::Val{(:mean, :overdispersion)}, vals
     )
     mean, a = vals
-    return isfinite(mean) && isfinite(a) && mean > 0 && a > 0 &&
-        isfinite(1 / a)
+    return isfinite(mean) && isfinite(a) && mean >= 0 && a >= 0
 end
 
 # NegativeBinomial by mean and dispersion, the reciprocal of overdispersion:
@@ -136,7 +153,7 @@ function to_native(
     )
     dispersion, mean = vals
     p = dispersion / (dispersion + mean)
-    return NegativeBinomial(dispersion, p; check_args = false)
+    return _native_negbin(dispersion, p, mean)
 end
 
 function valid_moments(
@@ -144,8 +161,8 @@ function valid_moments(
         ::Val{(:dispersion, :mean)}, vals
     )
     dispersion, mean = vals
-    return isfinite(dispersion) && isfinite(mean) && dispersion > 0 &&
-        mean > 0 && isfinite(1 / dispersion)
+    return isfinite(mean) && mean >= 0 && dispersion > 0 &&
+        isfinite(1 / dispersion)
 end
 
 # Exponential by rate: the native `Exponential(θ)` takes the scale, so
