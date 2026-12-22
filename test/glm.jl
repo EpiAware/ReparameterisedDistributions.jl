@@ -111,6 +111,13 @@ end
     @test logpdf(GLMDistribution(Bernoulli, X, beta), fill(2, n)) == -Inf
     normal = GLMDistribution(Normal, X, beta; sd = 0.0, check_args = false)
     @test logpdf(normal, randn(n)) == -Inf
+    # The same with a link that has no fast kernel.
+    for sd in (0.0, -1.0, NaN)
+        by_log = GLMDistribution(
+            Normal, X, beta; link = log, sd, check_args = false
+        )
+        @test logpdf(by_log, randn(n)) == -Inf
+    end
     # The identity link can give a negative Poisson mean.
     @test logpdf(GLMDistribution(Poisson, X, beta; link = identity), y) == -Inf
 end

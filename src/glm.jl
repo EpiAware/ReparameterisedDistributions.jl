@@ -325,8 +325,9 @@ end
 # family's other parameters, called `names`.
 function _glm_term(::Type{D}, link, ::Val{names}, vals, y) where {D, names}
     mu = _linkinv(link, first(vals))
-    _valid_mean(D, mu) || return _neg_inf(y, vals...)
-    return logpdf(_observation(D, mu, NamedTuple{names}(Base.tail(vals))), y)
+    o = NamedTuple{names}(Base.tail(vals))
+    (_valid_mean(D, mu) && _valid_others(D, o)) || return _neg_inf(y, vals...)
+    return logpdf(_observation(D, mu, o), y)
 end
 
 function _glm_loglik(::Type{<:Poisson}, ::typeof(log), y, eta, o)
