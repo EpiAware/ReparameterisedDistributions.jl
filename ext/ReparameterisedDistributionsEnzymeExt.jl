@@ -75,9 +75,14 @@ function EnzymeRules.augmented_primal(
     )
     eta = _linear_predictor(X.val, beta.val, intercept.val, offset.val)
     deta = zero(eta)
+    # The reverse pass needs `X` for the derivative of `beta` and the other way
+    # round. They are copied because the caller may overwrite them before then,
+    # and Enzyme's `overwritten` does not always report it.
+    X_kept = _shadow(beta) === nothing ? nothing : copy(_data(X.val))
+    beta_kept = _shadow(X) === nothing ? nothing : copy(beta.val)
     return AugmentedReturn(
         needs_primal(config) ? eta : nothing,
-        needs_shadow(config) ? deta : nothing, deta
+        needs_shadow(config) ? deta : nothing, (deta, X_kept, beta_kept)
     )
 end
 
@@ -100,12 +105,13 @@ end
 
 function EnzymeRules.reverse(
         ::RevConfigWidth{1}, ::Const{typeof(_linear_predictor)}, ::Type,
-        deta, X::Annotation{<:_Data}, beta::Annotation,
+        tape, X::Annotation{<:_Data}, beta::Annotation,
         intercept::Annotation, offset::Annotation
     )
+    deta, X_kept, beta_kept = tape
     dX, dbeta, doffset = _shadow(X), _shadow(beta), _shadow(offset)
-    dbeta === nothing || (dbeta .+= _data(X.val)' * deta)
-    dX === nothing || _add_outer!(_data(dX), deta, beta.val)
+    dbeta === nothing || (dbeta .+= X_kept' * deta)
+    dX === nothing || _add_outer!(_data(dX), deta, beta_kept)
     doffset === nothing || (doffset .+= deta)
     d_intercept = intercept isa Active ? sum(deta) : nothing
     fill!(deta, 0)
