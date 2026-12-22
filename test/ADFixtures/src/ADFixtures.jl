@@ -419,17 +419,11 @@ module ADFixtures
                 backend = AutoReverseDiff(compile = false),
             ),
             (
-                name = "Enzyme forward",
-                backend = AutoEnzyme(
-                    mode = Enzyme.set_runtime_activity(Enzyme.Forward)
-                ),
+                name = "ReverseDiff (compiled)",
+                backend = AutoReverseDiff(compile = true),
             ),
-            (
-                name = "Enzyme reverse",
-                backend = AutoEnzyme(
-                    mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
-                ),
-            ),
+            (name = "Enzyme forward", backend = AutoEnzyme(mode = Enzyme.Forward)),
+            (name = "Enzyme reverse", backend = AutoEnzyme(mode = Enzyme.Reverse)),
             (name = "Mooncake reverse", backend = AutoMooncake(config = nothing)),
             (name = "Mooncake forward", backend = AutoMooncakeForward()),
         ]

@@ -17,6 +17,10 @@ end
     test_working_backend("ReverseDiff (tape)")
 end
 
+@testitem "ReverseDiff (compiled) gradients (marginal)" tags = [:ad, :reversediff_compiled] setup = [ADHelpers] begin
+    test_working_backend("ReverseDiff (compiled)")
+end
+
 @testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers] begin
     test_working_backend("Enzyme forward")
 end
@@ -185,7 +189,7 @@ end
 # branches it recorded, so a density that chooses its formula from the parameters
 # has to be one step on the tape. The points take different formulas.
 @testitem "NegativeBinomial on a replayed compiled tape" tags = [
-    :ad, :reversediff,
+    :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
     using ReverseDiff: ReverseDiff
     using ForwardDiff: ForwardDiff
@@ -224,7 +228,7 @@ end
 
 # The same for the GLMs, whose kernels also choose a formula from the parameters.
 @testitem "GLM on a replayed compiled tape" tags = [
-    :ad, :reversediff,
+    :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
     using ReverseDiff: ReverseDiff
     using ForwardDiff: ForwardDiff
