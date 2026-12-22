@@ -82,10 +82,10 @@ struct GLMDistribution{
     others::P
 end
 
-# The checks are a separate call, given sizes and not the data, so this stays
-# small enough to inline. Enzyme needs runtime activity to differentiate a call
+# The checks are a separate call, given sizes and not the data, so this can
+# be inlined. Enzyme needs runtime activity to differentiate a call
 # that returns constant data beside active coefficients.
-function GLMDistribution(
+@inline function GLMDistribution(
         ::Type{D}, X::AbstractMatrix, beta::AbstractVector;
         link = _canonical_link(D), intercept::Real = zero(eltype(beta)),
         offset::Union{Nothing, AbstractVector} = nothing,
@@ -252,8 +252,8 @@ end
 # separate arguments, with `X` wrapped as data, so the struct, which holds
 # constant data beside active coefficients, is not passed into the
 # differentiated code. Enzyme needs runtime activity to differentiate through a
-# struct like that.
-function logpdf(d::GLMDistribution{D}, y::AbstractVector{<:Real}) where {D}
+# struct like that, and `@inline` is what keeps the struct from being built.
+@inline function logpdf(d::GLMDistribution{D}, y::AbstractVector{<:Real}) where {D}
     length(y) == length(d) || throw(
         DimensionMismatch(
             "y has $(length(y)) observations but X has $(length(d)) rows"
