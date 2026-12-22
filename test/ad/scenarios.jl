@@ -69,7 +69,7 @@ end
 # branches it recorded, so a density that chooses its formula from the parameters
 # has to be one step on the tape. The points take different formulas.
 @testitem "NegativeBinomial on a replayed compiled tape" tags = [
-    :ad, :reversediff,
+    :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
     using ReverseDiff: ReverseDiff
     using ForwardDiff: ForwardDiff
@@ -98,6 +98,31 @@ end
             for x in points
                 g = ReverseDiff.gradient!(similar(x), tape, x)
                 @test g ≈ ForwardDiff.gradient(f, x)
+            end
+        end
+    end
+end
+
+# The same for Weibull, whose shape comes from a root-find.
+@testitem "Weibull on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: reparameterise
+    by_sd(x) = reparameterise(ADFixtures.Weibull; mean = x[1], sd = x[2])
+    by_var(x) = reparameterise(ADFixtures.Weibull; mean = x[1], var = x[2])
+    points = ([8.0, 3.0], [8.0, 1.0], [5.0, 4.0], [1.0, 6.0], [74.9, 1.08])
+    @testset "$(name)" for (name, f) in (
+            ("sd", x -> ADFixtures.logpdf(by_sd(x), 7.0)),
+            ("var", x -> ADFixtures.logpdf(by_var(x), 7.0)),
+            ("cdf", x -> ADFixtures.cdf(by_sd(x), 7.0)),
+        )
+        for start in points
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+            for x in points
+                g = ReverseDiff.gradient!(similar(x), tape, x)
+                @test g ≈ ForwardDiff.gradient(f, x) rtol = 1.0e-6
             end
         end
     end

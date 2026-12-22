@@ -96,6 +96,17 @@ function solve_moment(
         ::Type{D}, ::Val{names}, residual::R, deriv::G,
         bracket::B, vals
     ) where {D, names, R, G, B}
+    # One step for ReverseDiff (see negbin.jl), because a compiled tape would
+    # otherwise keep the root of the point it was recorded at.
+    return _one_step(vals...) do vs...
+        _solve_moment(D, Val(names), residual, deriv, bracket, vs)
+    end
+end
+
+function _solve_moment(
+        ::Type{D}, ::Val{names}, residual::R, deriv::G,
+        bracket::B, vals
+    ) where {D, names, R, G, B}
     pvals = map(primal, vals)
     lo, hi = bracket(pvals)
     f = s -> residual(s, pvals)

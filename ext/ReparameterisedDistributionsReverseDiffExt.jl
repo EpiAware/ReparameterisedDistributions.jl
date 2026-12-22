@@ -7,6 +7,11 @@ using ReparameterisedDistributions: ReparameterisedDistributions
 using ReverseDiff: ForwardOptimize, TrackedReal
 
 function ReparameterisedDistributions._one_step(
+        f::F, x::TrackedReal
+    ) where {F}
+    return ForwardOptimize(f)(x)
+end
+function ReparameterisedDistributions._one_step(
         f::F, x::TrackedReal, y::TrackedReal
     ) where {F}
     return ForwardOptimize(f)(x, y)
