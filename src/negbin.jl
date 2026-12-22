@@ -234,10 +234,10 @@ _check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
 _one_step(f::F, x) where {F} = f(x)
 _one_step(f::F, x, y) where {F} = f(x, y)
 
-# Checked on plain numbers, as in `_valid`.
-function _valid_negbin(mean, a)
-    return all(x -> isfinite(x) && x >= 0, (primal(mean), primal(a)))
-end
+# Checked on plain numbers, as in `_valid`. The GLMs use these too.
+_nonnegative(x) = isfinite(primal(x)) && primal(x) >= 0
+_positive(x) = isfinite(primal(x)) && primal(x) > 0
+_valid_negbin(mean, a) = _nonnegative(mean) && _nonnegative(a)
 
 # The type of the result, which an integer count leaves as the parameters'.
 _negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)

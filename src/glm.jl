@@ -176,10 +176,9 @@ _overdispersion(o::NamedTuple{(:dispersion,)}) = inv(o.dispersion)
 # Whether the other parameters are valid. A reparameterised family judges them
 # together with the mean, so it accepts any here.
 function _valid_others(::Type{<:NegativeBinomial}, o)
-    a = _overdispersion(o)
-    return isfinite(a) && a >= 0
+    return _nonnegative(_overdispersion(o))
 end
-_valid_others(::Type{<:Normal}, o) = isfinite(o.sd) && o.sd > 0
+_valid_others(::Type{<:Normal}, o) = _positive(o.sd)
 _valid_others(::Type, o) = true
 
 @noinline function _throw_others(::Type{D}, o) where {D}
@@ -303,8 +302,8 @@ end
 
 # Whether `mu` is a valid mean for a native family. A reparameterised family
 # guards its own parameters, so it accepts any mean here.
-_valid_mean(::Type{<:Poisson}, mu) = isfinite(mu) && mu >= 0
-_valid_mean(::Type{<:Bernoulli}, mu) = 0 <= mu <= 1
+_valid_mean(::Type{<:Poisson}, mu) = _nonnegative(mu)
+_valid_mean(::Type{<:Bernoulli}, mu) = 0 <= primal(mu) <= 1
 _valid_mean(::Type{<:Normal}, mu) = isfinite(mu)
 _valid_mean(::Type, mu) = true
 
@@ -347,7 +346,7 @@ end
 _y_eta(y, eta) = iszero(y) ? zero(y * eta) : y * eta
 
 # Counts with no infinite mean, which has no finite log-density.
-_valid_counts(y, eta) = all(_is_count, y) && !any(==(Inf), eta)
+_valid_counts(y, eta) = all(_is_count, y) && !any(e -> primal(e) == Inf, eta)
 
 # Poisson, log link: y * eta - exp(eta) - log(y!).
 function _poisson_log(y, eta)
@@ -385,7 +384,7 @@ function _negbin_log_term(y, eta, a, start)
 end
 
 function _negbin_log(y, eta, a)
-    (isfinite(a) && a >= 0 && _valid_counts(y, eta)) ||
+    (_nonnegative(a) && _valid_counts(y, eta)) ||
         return _neg_inf(y, eta, a)
     acc = zero(_neg_inf(y, eta, a))
     start = _stirling_error(a)
@@ -422,7 +421,7 @@ function _negbin_log_grad(y, eta, a)
     acc = zero(_neg_inf(y, eta, a))
     g = zeros(typeof(acc), length(eta))
     g_a = zero(acc)
-    (isfinite(a) && a >= 0 && _valid_counts(y, eta)) ||
+    (_nonnegative(a) && _valid_counts(y, eta)) ||
         return _neg_inf(y, eta, a), g, g_a
     start, start_slope = _stirling_error(a), _stirling_error_slope(a)
     for (k, i) in enumerate(eachindex(y, eta))
@@ -436,7 +435,7 @@ end
 # Normal, identity link: -n * (log(2 pi) / 2 + log(sd)) - ss / (2 sd^2), with
 # ss the sum of squared residuals.
 function _normal_id(y, eta, sd)
-    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd)
+    _positive(sd) || return _neg_inf(y, eta, sd)
     ss = zero(_neg_inf(y, eta, sd))
     @simd for i in eachindex(y, eta)
         ss += abs2(y[i] - eta[i])
@@ -449,7 +448,7 @@ end
 function _normal_id_grad(y, eta, sd)
     T = typeof(_neg_inf(y, eta, sd))
     g = zeros(T, length(eta))
-    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd), g, -g, zero(T)
+    _positive(sd) || return _neg_inf(y, eta, sd), g, -g, zero(T)
     ss = zero(T)
     for (k, i) in enumerate(eachindex(y, eta))
         r = y[i] - eta[i]

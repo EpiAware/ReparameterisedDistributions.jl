@@ -302,3 +302,32 @@ end
     gamma = GLMDistribution(Gamma, X, beta; link = log, shape = -1.0)
     @test_throws DomainError rand(gamma)
 end
+
+# ForwardDiff breaks a tie by the derivative, so the checks must not compare its
+# numbers directly.
+@testitem "GLM checks at a boundary ignore the derivative" setup = [
+    GLMData,
+] begin
+    using ForwardDiff
+    one_row(D, y, eta, link; kw...) = logpdf(
+        GLMDistribution(D, ones(1, 1), [eta]; link, check_args = false, kw...),
+        [y]
+    )
+    for slope in (-1.0, 1.0)
+        d(f) = ForwardDiff.derivative(t -> f(slope * t), 0.0)
+        # A Poisson mean of 0, a Bernoulli one of 1 and no overdispersion are
+        # valid.
+        at_zero = one_row(Poisson, 0, ForwardDiff.Dual(0.0, slope), identity)
+        @test ForwardDiff.value(at_zero) == 0
+        @test d(t -> one_row(Bernoulli, 1, 1 + t, identity)) ≈ slope
+        by_a(t) = one_row(
+            NegativeBinomial, 3, log(5.0), log; overdispersion = t
+        )
+        @test d(by_a) ≈ slope * 0.5
+        # An sd of 0 is not, and nor is an infinite Poisson mean.
+        by_sd(t) = one_row(Normal, 0.3, 0.1, identity; sd = t)
+        @test by_sd(ForwardDiff.Dual(0.0, slope)) == -Inf
+        @test d(by_sd) == 0
+        @test one_row(Poisson, 3, ForwardDiff.Dual(Inf, slope), log) == -Inf
+    end
+end
