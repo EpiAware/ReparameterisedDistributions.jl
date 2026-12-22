@@ -23,12 +23,18 @@ EnzymeRules.inactive(::typeof(_solve_moment_equation), args...) = nothing
 
 _data(x::_Data) = x.data
 
-# The tangents of an argument as a tuple of `N`, one per batch lane, with
-# `nothing` for a constant.
+# The tangent of an argument, or `nothing` for a constant. With runtime
+# activity, Enzyme also marks constant data by passing the data itself as its
+# tangent, which must be neither read as one nor written to.
+_tangent(val, dval) = !isbits(val) && val === dval ? nothing : dval
+_shadow(::Const) = nothing
+_shadow(x::Annotation) = _tangent(x.val, x.dval)
+
+# The tangents of an argument as a tuple of `N`, one per batch lane.
 _lanes(::Const, ::Val{1}) = (nothing,)
 _lanes(::Const, ::Val{N}) where {N} = ntuple(_ -> nothing, Val(N))
-_lanes(x, ::Val{1}) = (x.dval,)
-_lanes(x, ::Val{N}) where {N} = x.dval
+_lanes(x, ::Val{1}) = (_shadow(x),)
+_lanes(x, ::Val{N}) where {N} = map(d -> _tangent(x.val, d), x.dval)
 
 # The tangent of `eta` in one forward lane.
 function _eta_tangent(X, beta, dX, dbeta, dintercept, doffset, n)
@@ -95,9 +101,10 @@ function EnzymeRules.reverse(
         deta, X::Annotation{<:_Data}, beta::Annotation,
         intercept::Annotation, offset::Annotation
     )
-    beta isa Const || (beta.dval .+= _data(X.val)' * deta)
-    X isa Const || _add_outer!(_data(X.dval), deta, beta.val)
-    offset isa Const || (offset.dval .+= deta)
+    dX, dbeta, doffset = _shadow(X), _shadow(beta), _shadow(offset)
+    dbeta === nothing || (dbeta .+= _data(X.val)' * deta)
+    dX === nothing || _add_outer!(_data(dX), deta, beta.val)
+    doffset === nothing || (doffset .+= deta)
     d_intercept = intercept isa Active ? sum(deta) : nothing
     fill!(deta, 0)
     return (nothing, nothing, d_intercept, nothing)

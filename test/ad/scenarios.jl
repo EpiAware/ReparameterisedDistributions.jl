@@ -115,20 +115,28 @@ end
     end
 end
 
-# Every GLM under Enzyme with no runtime activity, whatever the fixtures'
-# backends use, and with the sd or dispersion held constant.
-@testitem "GLM gradients under strict Enzyme" tags = [
+# Every GLM under Enzyme with and without runtime activity, whatever the
+# fixtures' backends use, and with the sd or dispersion held constant. Runtime
+# activity marks constant data by reusing it as its own shadow, so the data must
+# come back unchanged.
+@testitem "GLM gradients under Enzyme's activity modes" tags = [
     :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
 ] setup = [ADHelpers] begin
-    modes = (Enzyme.Forward, Enzyme.Reverse)
+    modes = (
+        Enzyme.Forward, Enzyme.Reverse,
+        Enzyme.set_runtime_activity(Enzyme.Forward),
+        Enzyme.set_runtime_activity(Enzyme.Reverse),
+    )
     gradient = DifferentiationInterface.gradient
     glms = filter(s -> startswith(s.name, "GLM"), ADFixtures.scenarios())
     @test !isempty(glms)
     @testset "$(s.name)" for s in glms
         ref = gradient(s.f, ADTypes.AutoForwardDiff(), s.x, s.contexts...)
+        data = deepcopy([c.data for c in s.contexts])
         for mode in modes
             backend = ADTypes.AutoEnzyme(; mode)
             @test gradient(s.f, backend, s.x, s.contexts...) ≈ ref
+            @test [c.data for c in s.contexts] == data
         end
     end
 

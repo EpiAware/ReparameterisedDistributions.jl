@@ -68,6 +68,14 @@ module ADFixtures
     function _glm_negbin(θ, X, y)
         return logpdf(_glm(NegativeBinomial, X, θ; dispersion = θ[4]), y)
     end
+    # By overdispersion and without an intercept.
+    function _glm_negbin_overdispersion(θ, X, y)
+        d = GLMDistribution(
+            NegativeBinomial, X, θ[1:2]; overdispersion = θ[3],
+            check_args = false
+        )
+        return logpdf(d, y)
+    end
     _glm_normal(θ, X, y) = logpdf(_glm(Normal, X, θ; sd = θ[4]), y)
     _glm_bernoulli(θ, X, y) = logpdf(_glm(Bernoulli, X, θ), y)
     # A family with no fused kernel, through its `(mean, shape)` registration.
@@ -237,6 +245,15 @@ module ADFixtures
                 "NegativeBinomial(dispersion, mean) loglik",
                 _nbinom_dispersion_loglik, [2.0, 10.0], counts,
             ),
+            # Close to a Poisson, where the native parameters lose the gradient.
+            (
+                "NegativeBinomial(mean, overdispersion) loglik near Poisson",
+                _nbinom_loglik, [10.0, 1.0e-8], counts,
+            ),
+            (
+                "NegativeBinomial(dispersion, mean) loglik near Poisson",
+                _nbinom_dispersion_loglik, [1.0e8, 10.0], counts,
+            ),
             ("Exponential(rate) loglik", _exponential_rate_loglik, [0.5], reals),
             (
                 "Gamma(rate, shape) loglik", _gamma_rateshape_loglik, [0.5, 3.0],
@@ -315,6 +332,11 @@ module ADFixtures
             (
                 "GLM NegativeBinomial log loglik", _glm_negbin,
                 [0.3, -0.2, 0.5, 3.0],
+                (Constant(_GLM_X), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM NegativeBinomial log loglik near Poisson",
+                _glm_negbin_overdispersion, [0.3, -0.2, 1.0e-8],
                 (Constant(_GLM_X), Constant(_GLM_COUNTS)),
             ),
             (

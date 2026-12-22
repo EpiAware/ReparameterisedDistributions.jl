@@ -60,7 +60,8 @@ using Distributions: Distributions, Distribution, Bernoulli, Beta, Exponential,
 # The multivariate interface `GLMDistribution` implements, as Distributions.jl
 # documents for a new multivariate distribution.
 import Distributions: _logpdf, _rand!
-# The links and stable log-sum terms of the GLM kernels (src/glm.jl).
+# The links and stable log-sum terms of the GLM kernels (src/glm.jl) and the
+# NegativeBinomial density (src/negbin.jl).
 using LogExpFunctions: log1pexp, logistic, logit
 
 # Register the standard EpiAware docstring conventions before any docstrings
@@ -83,6 +84,8 @@ include("interface.jl")
 include("Reparameterised.jl")
 include("numeric.jl")
 include("families.jl")
+# The NegativeBinomial density in its own parameters, accurate near a Poisson.
+include("negbin.jl")
 # Generalised linear model likelihoods over an observation vector.
 include("glm.jl")
 # The interface test suite's stub; its implementation is a package extension

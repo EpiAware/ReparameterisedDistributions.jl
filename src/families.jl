@@ -145,7 +145,7 @@ function valid_moments(
     )
     dispersion, mean = vals
     return isfinite(dispersion) && isfinite(mean) && dispersion > 0 &&
-        mean > 0
+        mean > 0 && isfinite(1 / dispersion)
 end
 
 # Exponential by rate: the native `Exponential(θ)` takes the scale, so

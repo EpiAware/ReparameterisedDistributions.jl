@@ -33,6 +33,12 @@
             Gamma, log, (; shape = 2.0), 0.5 .+ rand(rng, n),
             mu -> reparameterise(Gamma; mean = mu, shape = 2.0),
         ),
+        (
+            NegativeBinomial, log, (; overdispersion = 0.4), rand(rng, 0:6, n),
+            mu -> reparameterise(
+                NegativeBinomial; mean = mu, overdispersion = 0.4
+            ),
+        ),
     )
 end
 
@@ -53,6 +59,7 @@ end
     d = GLMDistribution(Poisson, X, beta; intercept = 1.2, offset)
     @test mean(d) ≈ exp.(1.2 .+ X * beta .+ offset)
     @test params(d) == (1.2, beta)
+    @test params(GLMDistribution(Poisson, X, beta)) === (0.0, beta)
 
     d = GLMDistribution(Bernoulli, X, beta)
     @test mean(d) ≈ 1 ./ (1 .+ exp.(-(X * beta)))
@@ -168,6 +175,9 @@ end
     glm(eta, k) = GLMDistribution(
         NegativeBinomial, Z, [0.0]; offset = eta, dispersion = k
     )
+    glm_a(eta, a) = GLMDistribution(
+        NegativeBinomial, Z, [0.0]; offset = eta, overdispersion = a
+    )
     # The same log-density in 400-bit arithmetic, and its derivative with
     # respect to log(k) from a difference small enough to be exact there.
     function exact(k)
@@ -186,10 +196,30 @@ end
                 logpdf(glm(eta, exp(l)), y)
             end
             @test ad ≈ Float64(slope) rtol = 1.0e-9 atol = 1.0e-9
+            # By overdispersion, whose own gradient stays finite as it falls.
+            by_a = ForwardDiff.derivative(a -> logpdf(glm_a(eta, a), y), 1 / k)
+            @test by_a / k ≈ -Float64(slope) rtol = 1.0e-9
         end
     end
     pois = GLMDistribution(Poisson, Z, [0.0]; offset = eta)
     @test logpdf(glm(eta, 1.0e20), y) ≈ logpdf(pois, y)
+end
+
+@testitem "GLM takes a family as an instance" setup = [GLMData] begin
+    y = rand(rng, 0:4, n)
+    @test logpdf(GLMDistribution(Poisson(), X, beta), y) ==
+        logpdf(GLMDistribution(Poisson, X, beta), y)
+end
+
+@testitem "GLM with each family registered by mean" setup = [GLMData] begin
+    y = fill(0.4, n)
+    for D in (Gamma, LogNormal, Beta, InverseGaussian, Weibull)
+        link = D == Beta ? logit : log
+        d = GLMDistribution(D, X, beta; link, sd = 0.2)
+        each = [reparameterise(D; mean = mu, sd = 0.2) for mu in mean(d)]
+        @test isfinite(logpdf(d, y))
+        @test logpdf(d, y) ≈ sum(logpdf.(each, y))
+    end
 end
 
 @testitem "GLM keeps a Float32 element type" setup = [GLMData] begin
