@@ -7,7 +7,7 @@
 # re-upload it: `unit` and each AD job upload independently, so without it
 # a run posting only some flags would blank the others.
 #
-# The 7 flag uploads arrive from separate workflows minutes
+# The 8 flag uploads arrive from separate workflows minutes
 # apart; Codecov recomputes status on every upload, so without a gate it
 # posts an early FAILURE from a partial session set. `after_n_builds` holds
 # the notification until all uploads are in; `wait_for_ci` keeps Codecov
@@ -23,7 +23,7 @@
 # claim would charge them for every other extension too.
 codecov:
   notify:
-    after_n_builds: 7
+    after_n_builds: 8
     wait_for_ci: true
 
 coverage:
@@ -38,7 +38,7 @@ coverage:
         threshold: 1%
 
 comment:
-  after_n_builds: 7
+  after_n_builds: 8
 
 flags:
   unit:
@@ -51,6 +51,10 @@ flags:
       - src
     carryforward: true
   ad-reversediff:
+    paths:
+      - src
+    carryforward: true
+  ad-reversediff-compiled:
     paths:
       - src
     carryforward: true
