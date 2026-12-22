@@ -135,7 +135,7 @@ test_reparameterisation(Laplace, (:mean, :sd), (3.0, 2.0);
 
 ```ansi
 [0m[1mTest Summary:                                   | [22m[32m[1mPass  [22m[39m[36m[1mTotal  [22m[39m[0m[1mTime[22m
-reparameterise(Distributions.Laplace; mean, sd) | [32m  29  [39m[36m   29  [39m[0m0.1s
+reparameterise(Distributions.Laplace; mean, sd) | [32m  29  [39m[36m   29  [39m[0m0.2s
 ```
 
 It checks that:
