@@ -19,7 +19,7 @@ module ADFixtures
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
     using Distributions: Beta, Exponential, Frechet, Gamma, InverseGaussian,
         LogNormal, NegativeBinomial, SkewNormal, Weibull, censored, logpdf, cdf,
-        logccdf, logcdf, mean
+        logccdf, logcdf, loglikelihood, mean
     using ReparameterisedDistributions: reparameterise
 
     export scenarios, backends, broken_scenario_names,

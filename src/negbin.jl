@@ -208,9 +208,18 @@ end
 # need them.
 _check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
 
-# An integer count leaves the parameters' own type alone.
-_negbin_type(d, ::Type{<:Integer}) = float(eltype(d.vals))
-_negbin_type(d, ::Type{Y}) where {Y} = promote_type(eltype(d.vals), float(Y))
+# `f(args...)`, which the ReverseDiff extension records as one step. A compiled
+# tape replays the branches it was recorded with, so a function that chooses its
+# formula from the parameters would replay the wrong one at another point.
+_one_step(f, args...) = f(args...)
+
+_valid_negbin(mean, a) = isfinite(mean) && mean >= 0 && isfinite(a) && a >= 0
+
+# The type of the result, which an integer count leaves as the parameters'.
+_negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)
+function _negbin_type(mean, a, ::Type{Y}) where {Y}
+    return promote_type(typeof(mean * a), float(Y))
+end
 
 function _negbin_logpdf(y, mean, a, start, ::Type{T}) where {T}
     large = mean > 1.0e15 && a * mean > 1
@@ -220,32 +229,37 @@ function _negbin_logpdf(y, mean, a, start, ::Type{T}) where {T}
     )
 end
 
-function logpdf(d::_NegBinWrapper, y::Real)
-    T = _negbin_type(d, typeof(y))
-    (_valid(d) && _is_count(y)) || return convert(T, -Inf)
-    mean, a = _mean_overdispersion(d)
+# The log-density of one count and of several, with every check on the
+# parameters inside, so that both work as one step.
+function _negbin_loglik(y::Real, mean, a)
+    T = _negbin_type(mean, a, typeof(y))
+    (_valid_negbin(mean, a) && _is_count(y)) || return convert(T, -Inf)
     return _negbin_logpdf(y, mean, a, _stirling_error(a), T)
+end
+function _negbin_loglik(y::AbstractArray, mean, a)
+    T = _negbin_type(mean, a, eltype(y))
+    (_valid_negbin(mean, a) && all(_is_count, y)) || return convert(T, -Inf)
+    start = _stirling_error(a)
+    return sum(yi -> _negbin_logpdf(yi, mean, a, start, T), y; init = zero(T))
+end
+
+function logpdf(d::_NegBinWrapper, y::Real)
+    return _one_step(
+        (mean, a) -> _negbin_loglik(y, mean, a), _mean_overdispersion(d)...
+    )
 end
 
 pdf(d::_NegBinWrapper, y::Real) = exp(logpdf(d, y))
 
 function loglikelihood(d::_NegBinWrapper, y::AbstractArray{<:Real})
-    T = _negbin_type(d, eltype(y))
-    (_valid(d) && all(_is_count, y)) || return convert(T, -Inf)
-    mean, a = _mean_overdispersion(d)
-    start = _stirling_error(a)
-    return sum(yi -> _negbin_logpdf(yi, mean, a, start, T), y; init = zero(T))
+    return _one_step(
+        (mean, a) -> _negbin_loglik(y, mean, a), _mean_overdispersion(d)...
+    )
 end
 
 # The distribution functions, from whichever tail is smaller. Between counts
 # they are those of the count below. Invalid parameters give 0, or -Inf for a
-# log.
-function _negbin_tail(d::_NegBinWrapper, x::Real)
-    T = _negbin_type(d, typeof(x))
-    y = x < 1.0e18 ? floor(Int, x) : floor(x)
-    return _negbin_tail(y, _mean_overdispersion(d)..., T)
-end
-
+# log. Each is one step for ReverseDiff, as the density is.
 for (f, lower, small, large) in (
         (:cdf, true, :exp, :(x -> -expm1(x))),
         (:ccdf, false, :exp, :(x -> -expm1(x))),
@@ -254,14 +268,21 @@ for (f, lower, small, large) in (
     )
     # The values where there is no probability and where there is all of it.
     none, all = small == :exp ? (0, 1) : (-Inf, 0)
-    @eval function $f(d::_NegBinWrapper, x::Real)
-        T = _negbin_type(d, typeof(x))
-        _valid(d) || return convert(T, $none)
+    kernel = Symbol(:_negbin_, f)
+    @eval function $kernel(x, mean, a)
+        T = _negbin_type(mean, a, typeof(x))
+        _valid_negbin(mean, a) || return convert(T, $none)
         isnan(x) && return convert(T, NaN)
         x < 0 && return convert(T, $(lower ? none : all))
         isinf(x) && return convert(T, $(lower ? all : none))
-        below, log_p = _negbin_tail(d, x)
+        y = x < 1.0e18 ? floor(Int, x) : floor(x)
+        below, log_p = _negbin_tail(y, mean, a, T)
         return below == $lower ? $small(log_p) : $large(log_p)
+    end
+    @eval function $f(d::_NegBinWrapper, x::Real)
+        return _one_step(
+            (mean, a) -> $kernel(x, mean, a), _mean_overdispersion(d)...
+        )
     end
 end
 
