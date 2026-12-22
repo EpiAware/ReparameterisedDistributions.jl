@@ -125,7 +125,7 @@ _one_step(f, args...) = f(args...)
 
 _valid_negbin(mean, a) = isfinite(mean) && mean >= 0 && isfinite(a) && a >= 0
 
-# The type of the result. An integer count leaves the parameters' own type alone.
+# The type of the result, which an integer count leaves as the parameters'.
 _negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)
 function _negbin_type(mean, a, ::Type{Y}) where {Y}
     return promote_type(typeof(mean * a), float(Y))
