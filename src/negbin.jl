@@ -138,43 +138,67 @@ function _sum_below(y, mean, a)
     return total
 end
 
-# P(Y > y) / P(Y = y + 1) for y >= mean, as the continued fraction of the
-# incomplete beta function (Numerical Recipes, 6.4), with its terms in the mean
-# and `a` so that a = 0 gives the one for the Poisson.
-function _fraction_above(y, mean, a)
-    m = a * mean
-    r = mean / (1 + m)
-    n = y + 1
-    c = one(r)
-    d = h = inv(1 - r * (1 + n * a) / (n + 1))
-    tol = 4 * eps(typeof(primal(m)))
-    # When 1 / a is a whole number the value settles before its derivative does,
-    # so carry on for as long as the later terms take to die out.
-    left = 2 + min(ceil(Int, 10 * sqrt(1 + primal(m))), 10_000)
-    for i in 1:100_000
-        k = n + 2i
-        even = i * r * (1 - i * a) / ((k - 1) * k)
-        odd = -(n + i) * r * (1 + (n + i) * a) / (k * (k + 1))
-        for coef in (even, odd)
+# The continued fraction 1 / (1 + odd(0) / (1 + even(1) / (1 + odd(1) / ...)))
+# by Lentz's method, taking `extra` more steps once it settles.
+function _continued_fraction(odd, even, extra)
+    first = odd(0)
+    c = one(first)
+    d = h = inv(1 + first)
+    tol = 40 * eps(typeof(primal(h)))
+    left = 3 + extra
+    for i in 1:10_000_000
+        for coef in (even(i), odd(i))
             d = inv(1 + coef * d)
             c = 1 + coef / c
             h *= d * c
         end
-        abs(d * c - 1) <= tol && (left -= 1)
-        left == 0 && return h
+        abs(primal(d * c) - 1) <= tol && (left -= 1)
+        left <= 0 && return h
     end
-    return oftype(h, NaN)
+    throw(ErrorException("the NegativeBinomial cdf did not converge"))
 end
 
-# The log of the smaller tail at the count `y`, and whether it is the lower one:
-# log P(Y <= y) below the mean and log P(Y > y) above it.
+# P(Y <= y) / P(Y = y + 1), as the continued fraction of the incomplete beta
+# function (Numerical Recipes, 6.4) with its terms written in `a`. It needs few
+# steps where the sum has many terms, but divides by `a`.
+function _fraction_below(y, mean, a)
+    n = oftype(a, y) + 1
+    x = inv(1 + a * mean)
+    odd(i) = -(1 + i * a) * (1 + (n + i) * a) * x /
+        ((1 + 2i * a) * (1 + (2i + 1) * a))
+    even(i) = i * (n - i) * x * a^2 / ((1 + (2i - 1) * a) * (1 + 2i * a))
+    return n * a * _continued_fraction(odd, even, 0)
+end
+
+# P(Y > y) / P(Y = y + 1), as Gauss's continued fraction for
+# (1 + m) * 2F1(1, 1 - 1 / a; y + 2; -m) at m = a * mean, with its terms written
+# in the mean and `a`. At a = 0 it is the one for the Poisson.
+function _fraction_above(y, mean, a)
+    n = oftype(a, y) + 1
+    odd(i) = -mean * (1 - (1 + i) * a) * (n + i) / ((n + 2i) * (n + 2i + 1))
+    even(i) = i * mean * (1 + (n - 1 + i) * a) / ((n + 2i - 1) * (n + 2i))
+    # When 1 / a is a whole number a term is 0, so the value settles before its
+    # derivative does. The later terms matter more the larger `a` is.
+    a0 = primal(a)
+    extra = a0 <= 1 ? ceil(Int, 130 * a0) : 0
+    return (1 + a * mean) * _continued_fraction(odd, even, extra)
+end
+
+# The log of one tail at the count `y`, and whether it is the lower one:
+# log P(Y <= y) below the mean and log P(Y > y) above it, so that a small
+# probability keeps its digits. Far below a * mean the upper tail is not small
+# and its fraction is slow, so the lower one is used there too.
 function _negbin_tail(y, mean, a, ::Type{T}) where {T}
     start = _stirling_error(a)
-    below = y < mean || y < 1
-    log_p = below ?
-        _negbin_logpdf(y, mean, a, start, T) + log(_sum_below(y, mean, a)) :
-        _negbin_logpdf(y + 1, mean, a, start, T) +
-        log(_fraction_above(y, mean, a))
+    log_pdf(y) = _negbin_logpdf(y, mean, a, start, T)
+    m = a * mean
+    below = y < mean || y < 1 || y < 0.03 * m
+    if below
+        log_p = m <= 1 || y <= 100 ? log_pdf(y) + log(_sum_below(y, mean, a)) :
+            log_pdf(y + 1) + log(_fraction_below(y, mean, a))
+    else
+        log_p = log_pdf(y + 1) + log(_fraction_above(y, mean, a))
+    end
     # Rounding can take a probability of 1 just past it.
     return below, convert(T, min(log_p, zero(log_p)))
 end
@@ -268,6 +292,7 @@ end
 # variance.
 function quantile(d::_NegBinWrapper, q::Real)
     _valid(d) || native(d)
+    0 <= q < 1 || throw(DomainError(q, "the quantile needs 0 <= q < 1"))
     mean, a = map(primal, _mean_overdispersion(d))
     _native_holds(inv(a), mean) && return quantile(native(d), q)
     x = mean + (quantile(Poisson(mean), q) - mean) * sqrt(1 + a * mean)
