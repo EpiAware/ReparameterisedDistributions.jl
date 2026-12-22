@@ -75,6 +75,11 @@ Asking for one raises.
 `Weibull(mean, sd)` has no exact closed form.
 Its gradient stays exact under automatic differentiation.
 
+`NegativeBinomial` computes `logpdf`, `pdf`, `loglikelihood`, `mean`, `var` and `rand` from the mean and overdispersion directly.
+They stay accurate as the overdispersion falls to zero, where the distribution is the Poisson.
+The other methods, such as `cdf` and `quantile`, use the native parameters.
+Those lose accuracy close to a Poisson, and raise an error once they cannot hold the distribution at all.
+
 A family is registered with two methods, documented in [Adding a reparameterisation](@ref adding-a-reparameterisation), with the reference in [Public API](@ref public-api).
 
 ## Rescaling a moment
@@ -119,7 +124,7 @@ logpdf(glm, [3, 2, 4, 5])
 ```
 
 Poisson and NegativeBinomial with the log link, Normal with the identity link and Bernoulli with the logit link are fast.
-Any other family registered by `mean` also works, given its `link`.
+`Gamma`, `LogNormal`, `Beta`, `InverseGaussian` and `Weibull` also work, given a `link`.
 
 ## Learning more
 

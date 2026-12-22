@@ -17,14 +17,14 @@ ReverseDiff.@grad_from_chainrules _bernoulli_logit(
 )
 
 ReverseDiff.@grad_from_chainrules _negbin_log(
-    y::AbstractVector{<:Real}, eta::TrackedArray, phi::Real
+    y::AbstractVector{<:Real}, eta::TrackedArray, a::Real
 )
 ReverseDiff.@grad_from_chainrules _negbin_log(
-    y::AbstractVector{<:Real}, eta::TrackedArray, phi::TrackedReal
+    y::AbstractVector{<:Real}, eta::TrackedArray, a::TrackedReal
 )
 ReverseDiff.@grad_from_chainrules _negbin_log(
     y::AbstractVector{<:Real}, eta::AbstractVector{<:Real},
-    phi::TrackedReal
+    a::TrackedReal
 )
 
 ReverseDiff.@grad_from_chainrules _normal_id(

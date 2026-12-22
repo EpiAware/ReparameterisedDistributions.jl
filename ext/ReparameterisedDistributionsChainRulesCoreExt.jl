@@ -22,12 +22,12 @@ end
 
 function ChainRulesCore.rrule(
         ::typeof(_negbin_log), y::AbstractVector{<:Real},
-        eta::AbstractVector{<:Real}, phi::Real
+        eta::AbstractVector{<:Real}, a::Real
     )
-    val, g, g_phi = _negbin_log_grad(y, eta, phi)
+    val, g, g_a = _negbin_log_grad(y, eta, a)
     function pullback(dl)
         d = unthunk(dl)
-        return NoTangent(), NoTangent(), d .* g, d * g_phi
+        return NoTangent(), NoTangent(), d .* g, d * g_a
     end
     return val, pullback
 end

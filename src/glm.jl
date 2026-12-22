@@ -18,16 +18,18 @@ covariates `X`.
 Each `y[i]` follows `family` with mean `linkinv(intercept + X[i, :]' * beta +
 offset[i])` and the family's other parameters, such as `dispersion` for
 `NegativeBinomial` (as in `reparameterise(NegativeBinomial; mean,
-dispersion)`) or `sd` for `Normal`.
+dispersion)`; `overdispersion` works too) or `sd` for `Normal`.
 
 `Poisson` and `NegativeBinomial` with the log link, `Normal` with the identity
 link and `Bernoulli` with the logit link are fast. They follow Stan's
 `poisson_log_glm`, `neg_binomial_2_log_glm`, `normal_id_glm` and
-`bernoulli_logit_glm`. Any other family registered by `mean`, such as `Gamma`
-by `mean` and `shape`, also works.
+`bernoulli_logit_glm`. `Gamma`, `LogNormal`, `Beta`, `InverseGaussian` and
+`Weibull` also work, with the parameters that `reparameterise` takes beside
+their `mean`. So does a family you register by `mean`.
 
 # Arguments
-- `family`: the observation family, such as `Poisson`.
+- `family`: the observation family, such as `Poisson`, as a type or an
+  instance.
 - `X`: the covariates, one row per observation; a sparse matrix works too.
 - `beta`: the coefficients, one per column of `X`.
 
@@ -36,6 +38,9 @@ by `mean` and `shape`, also works.
   fast families, and required for any other.
 - `intercept`: `0` by default.
 - `offset`: a vector added to each linear predictor, or `nothing`.
+- `check_args`: whether to reject an invalid `dispersion`, `overdispersion` or
+  `sd`, `true` by default. With `false`, `logpdf` is `-Inf` there, as a
+  sampler needs.
 - the family's other parameters, by name.
 
 # Fields
@@ -77,29 +82,49 @@ struct GLMDistribution{
     others::P
 end
 
+# The checks are a separate call, given sizes and not the data, so this stays
+# small enough to inline. Enzyme needs runtime activity to differentiate a call
+# that returns constant data beside active coefficients.
 function GLMDistribution(
         ::Type{D}, X::AbstractMatrix, beta::AbstractVector;
-        link = _canonical_link(D), intercept::Real = false,
-        offset::Union{Nothing, AbstractVector} = nothing, others...
+        link = _canonical_link(D), intercept::Real = zero(eltype(beta)),
+        offset::Union{Nothing, AbstractVector} = nothing,
+        check_args::Bool = true, others...
     ) where {D <: Distribution}
-    size(X, 2) == length(beta) || throw(
-        DimensionMismatch(
-            "X has $(size(X, 2)) columns but beta has $(length(beta)) entries"
-        )
-    )
-    offset === nothing || length(offset) == size(X, 1) || throw(
-        DimensionMismatch(
-            "X has $(size(X, 1)) rows but offset has $(length(offset))"
-        )
-    )
-    _check_link(link)
     o = NamedTuple(others)
-    _check_others(D, o)
+    n_offset = offset === nothing ? size(X, 1) : length(offset)
+    _check_glm(D, size(X), length(beta), n_offset, link, o, check_args)
     S = Distributions.value_support(D)
     return GLMDistribution{
         D, typeof(link), typeof(X), typeof(beta), typeof(intercept),
         typeof(offset), typeof(o), S,
     }(X, beta, intercept, offset, link, o)
+end
+
+function GLMDistribution(
+        d::Distribution, X::AbstractMatrix, beta::AbstractVector; kwargs...
+    )
+    return GLMDistribution(
+        Base.typename(typeof(d)).wrapper, X, beta; kwargs...
+    )
+end
+
+@noinline function _check_glm(
+        ::Type{D}, (n, p), n_beta, n_offset, link, o, check_args
+    ) where {D}
+    p == n_beta || throw(
+        DimensionMismatch("X has $p columns but beta has $n_beta entries")
+    )
+    n == n_offset || throw(
+        DimensionMismatch("X has $n rows but offset has $n_offset")
+    )
+    _check_link(link)
+    haskey(o, :mean) && throw(
+        ArgumentError("a GLM's mean comes from `X` and `beta`; drop `mean`")
+    )
+    _check_others(D, o)
+    check_args && !_valid_others(D, o) && _throw_others(D, o)
+    return nothing
 end
 
 # --- Links -------------------------------------------------------------------
@@ -128,13 +153,14 @@ function _check_others(::Type{<:Bernoulli}, o::NamedTuple)
     return _need_names(Bernoulli, (), o)
 end
 function _check_others(::Type{<:NegativeBinomial}, o::NamedTuple)
+    keys(o) == (:overdispersion,) && return nothing
     return _need_names(NegativeBinomial, (:dispersion,), o)
 end
 _check_others(::Type{<:Normal}, o::NamedTuple) = _need_names(Normal, (:sd,), o)
-# Any other family is reached through its `:mean` registration, so building
-# one observation checks that the names are registered.
+# Any other family is reached through its `:mean` registration. Only the names
+# matter here: scoring one observation throws if they are not registered.
 function _check_others(::Type{D}, o::NamedTuple) where {D}
-    reparameterise(D; mean = 1.0, o..., check_args = false)
+    logpdf(_observation(D, 1.0, map(_ -> 1.0, o)), 1.0)
     return nothing
 end
 
@@ -142,6 +168,22 @@ function _need_names(::Type{D}, names, o::NamedTuple) where {D}
     keys(o) == names && return nothing
     want = isempty(names) ? "no other parameters" : join(names, ", ")
     throw(ArgumentError("a $(D) GLM takes $(want), got $(join(keys(o), ", "))"))
+end
+
+_overdispersion(o::NamedTuple{(:overdispersion,)}) = o.overdispersion
+_overdispersion(o::NamedTuple{(:dispersion,)}) = inv(o.dispersion)
+
+# Whether the other parameters are valid. A reparameterised family judges them
+# together with the mean, so it accepts any here.
+function _valid_others(::Type{<:NegativeBinomial}, o)
+    a = _overdispersion(o)
+    return isfinite(a) && a >= 0
+end
+_valid_others(::Type{<:Normal}, o) = isfinite(o.sd) && o.sd > 0
+_valid_others(::Type, o) = true
+
+@noinline function _throw_others(::Type{D}, o) where {D}
+    throw(DomainError(o, "invalid parameters for a $(D) GLM"))
 end
 
 # The distribution of one observation with mean `mu`.
@@ -198,7 +240,10 @@ end
 function _rand!(
         rng::AbstractRNG, d::GLMDistribution{D}, x::AbstractVector{<:Real}
     ) where {D}
+    _valid_others(D, d.others) || _throw_others(D, d.others)
     for (i, mu) in enumerate(mean(d))
+        _valid_mean(D, mu) ||
+            throw(DomainError(mu, "invalid mean for a $(D) GLM"))
         x[i] = rand(rng, _observation(D, mu, d.others))
     end
     return x
@@ -243,7 +288,7 @@ function Base.show(io::IO, d::GLMDistribution{D}) where {D}
 end
 
 # --- Log-likelihood kernels -------------------------------------------------
-#
+
 # Each fused kernel is a plain function of the observations, the linear
 # predictor and the family's other parameter, and has a `_grad` companion that
 # returns the log-density with its derivatives in one pass. The AD extensions
@@ -255,8 +300,6 @@ function _neg_inf(y, eta, pars...)
     T = promote_type(float(eltype(y)), eltype(eta), map(typeof, pars)...)
     return convert(T, -Inf)
 end
-
-_count(y) = y >= 0 && isinteger(y)
 
 # Whether `mu` is a valid mean for a native family. A reparameterised family
 # guards its own parameters, so it accepts any mean here.
@@ -280,7 +323,7 @@ function _glm_loglik(::Type{<:Poisson}, ::typeof(log), y, eta, o)
     return _poisson_log(y, eta)
 end
 function _glm_loglik(::Type{<:NegativeBinomial}, ::typeof(log), y, eta, o)
-    return _negbin_log(y, eta, o.dispersion)
+    return _negbin_log(y, eta, _overdispersion(o))
 end
 function _glm_loglik(::Type{<:Normal}, ::typeof(identity), y, eta, o)
     return _normal_id(y, eta, o.sd)
@@ -289,12 +332,18 @@ function _glm_loglik(::Type{<:Bernoulli}, ::typeof(logit), y, eta, o)
     return _bernoulli_logit(y, eta)
 end
 
+# `y * eta`, with `0 * -Inf` as the limit `0`: a zero count at a zero mean.
+_y_eta(y, eta) = iszero(y) ? zero(y * eta) : y * eta
+
+# Counts with no infinite mean, which has no finite log-density.
+_valid_counts(y, eta) = all(_is_count, y) && !any(==(Inf), eta)
+
 # Poisson, log link: y * eta - exp(eta) - log(y!).
 function _poisson_log(y, eta)
-    all(_count, y) || return _neg_inf(y, eta)
+    _valid_counts(y, eta) || return _neg_inf(y, eta)
     acc = zero(_neg_inf(y, eta))
     for i in eachindex(y, eta)
-        acc += y[i] * eta[i] - exp(eta[i]) - loggamma(y[i] + 1)
+        acc += _y_eta(y[i], eta[i]) - exp(eta[i]) - loggamma(y[i] + 1)
     end
     return acc
 end
@@ -303,51 +352,74 @@ end
 function _poisson_log_grad(y, eta)
     acc = zero(_neg_inf(y, eta))
     g = zeros(typeof(acc), length(eta))
-    all(_count, y) || return _neg_inf(y, eta), g
+    _valid_counts(y, eta) || return _neg_inf(y, eta), g
     for (k, i) in enumerate(eachindex(y, eta))
         mu = exp(eta[i])
-        acc += y[i] * eta[i] - mu - loggamma(y[i] + 1)
+        acc += _y_eta(y[i], eta[i]) - mu - loggamma(y[i] + 1)
         g[k] = y[i] - mu
     end
     return acc, g
 end
 
-# NegativeBinomial by mean exp(eta) and dispersion phi, log link:
-# lgamma(y + phi) - lgamma(y + 1) - lgamma(phi) + phi * log(phi)
-#   + y * eta - (y + phi) * log(exp(eta) + phi).
-function _negbin_log(y, eta, phi)
-    (isfinite(phi) && phi > 0 && all(_count, y)) ||
-        return _neg_inf(y, eta, phi)
-    acc = zero(_neg_inf(y, eta, phi))
-    log_phi = log(phi)
+# NegativeBinomial, log link: the density in src/negbin.jl, which is the Poisson
+# one at no overdispersion. Past eta = 34 it works from eta, not from exp(eta),
+# which may overflow.
+_large_eta(eta, a) = eta > 34 && a > exp(-eta)
+
+function _negbin_log_term(y, eta, a, start)
+    _large_eta(eta, a) && return _negbin_logpdf_large(y, eta, a, start)
+    mean = exp(eta)
+    isfinite(mean) || return oftype(a * mean, -Inf)
+    return _negbin_logpdf(y, mean, a, start)
+end
+
+function _negbin_log(y, eta, a)
+    (isfinite(a) && a >= 0 && _valid_counts(y, eta)) ||
+        return _neg_inf(y, eta, a)
+    acc = zero(_neg_inf(y, eta, a))
+    start = _stirling_error(a)
     for i in eachindex(y, eta)
-        acc += loggamma(y[i] + phi) - loggamma(y[i] + 1) - loggamma(phi) +
-            phi * log_phi + y[i] * eta[i] -
-            (y[i] + phi) * logaddexp(eta[i], log_phi)
+        acc += _negbin_log_term(y[i], eta[i], a, start)
     end
     return acc
 end
 
-# With w = exp(eta) / (exp(eta) + phi) and r = (y + phi) / (exp(eta) + phi):
-# d/d eta = y - (y + phi) * w, and
-# d/d phi = digamma(y + phi) - digamma(phi) + log(phi) + 1
-#   - log(exp(eta) + phi) - r.
-function _negbin_log_grad(y, eta, phi)
-    acc = zero(_neg_inf(y, eta, phi))
-    g = zeros(typeof(acc), length(eta))
-    g_phi = zero(acc)
-    (isfinite(phi) && phi > 0 && all(_count, y)) ||
-        return _neg_inf(y, eta, phi), g, g_phi
-    log_phi = log(phi)
-    for (k, i) in enumerate(eachindex(y, eta))
-        log_den = logaddexp(eta[i], log_phi)
-        acc += loggamma(y[i] + phi) - loggamma(y[i] + 1) - loggamma(phi) +
-            phi * log_phi + y[i] * eta[i] - (y[i] + phi) * log_den
-        g[k] = y[i] - (y[i] + phi) * exp(eta[i] - log_den)
-        g_phi += digamma(y[i] + phi) - digamma(phi) + log_phi + 1 - log_den -
-            (y[i] + phi) * exp(-log_den)
+# The derivatives of `_negbin_log_term` with respect to eta and `a`, given
+# `_stirling_error_slope(a)`. The one for eta is
+# g = (y - mean) / (1 + a * mean), and the deviance contributes
+# (v - log(1 + v)) / a^2 at v = a * g to the other.
+function _negbin_log_slopes(y, eta, a, start_slope)
+    large = _large_eta(eta, a)
+    mean, inv_mean = exp(eta), exp(-eta)
+    g = large ? (y * inv_mean - 1) / (inv_mean + a) :
+        (y - mean) / (1 + a * mean)
+    v = a * g
+    t = 1 + a * y
+    if abs(v) < 0.1
+        deviance = g^2 * _log1p_loss_ratio(v)
+    else
+        # Near v = -1, from 1 + v = (1 + a * y) / (1 + a * mean).
+        l = v > -0.5 ? log1p(v) :
+            log(t) - (large ? eta + log(a + inv_mean) : log1p(a * mean))
+        deviance = (v - l) / a^2
     end
-    return acc, g, g_phi
+    rest = _stirling_error_slope(a / t) / t^2 - start_slope - y / (2t)
+    return g, deviance + rest
+end
+
+function _negbin_log_grad(y, eta, a)
+    acc = zero(_neg_inf(y, eta, a))
+    g = zeros(typeof(acc), length(eta))
+    g_a = zero(acc)
+    (isfinite(a) && a >= 0 && _valid_counts(y, eta)) ||
+        return _neg_inf(y, eta, a), g, g_a
+    start, start_slope = _stirling_error(a), _stirling_error_slope(a)
+    for (k, i) in enumerate(eachindex(y, eta))
+        acc += _negbin_log_term(y[i], eta[i], a, start)
+        g[k], d_a = _negbin_log_slopes(y[i], eta[i], a, start_slope)
+        g_a += d_a
+    end
+    return acc, g, g_a
 end
 
 # Normal, identity link: -n * (log(2 pi) / 2 + log(sd)) - ss / (2 sd^2), with
@@ -380,12 +452,18 @@ end
 
 _binary(y) = y == 0 || y == 1
 
-# Bernoulli, logit link: y * eta - log(1 + exp(eta)).
+# Bernoulli, logit link: y * eta - log(1 + exp(eta)). At an infinite eta that is
+# Inf - Inf, so the equal form -log(1 + exp(-eta)) for a 1 gives the limit.
+function _bernoulli_term(y, eta)
+    isinf(eta) && return -log1pexp((1 - 2 * y) * eta)
+    return y * eta - log1pexp(eta)
+end
+
 function _bernoulli_logit(y, eta)
     all(_binary, y) || return _neg_inf(y, eta)
     acc = zero(_neg_inf(y, eta))
     for i in eachindex(y, eta)
-        acc += y[i] * eta[i] - log1pexp(eta[i])
+        acc += _bernoulli_term(y[i], eta[i])
     end
     return acc
 end
@@ -396,7 +474,7 @@ function _bernoulli_logit_grad(y, eta)
     g = zeros(typeof(acc), length(eta))
     all(_binary, y) || return _neg_inf(y, eta), g
     for (k, i) in enumerate(eachindex(y, eta))
-        acc += y[i] * eta[i] - log1pexp(eta[i])
+        acc += _bernoulli_term(y[i], eta[i])
         g[k] = y[i] - logistic(eta[i])
     end
     return acc, g
