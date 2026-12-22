@@ -517,6 +517,40 @@ cf(d::Reparameterised, t::Real) = cf(native(d), t)
 sampler(d::Reparameterised) = sampler(native(d))
 Base.rand(rng::AbstractRNG, d::Reparameterised) = rand(rng, native(d))
 
+# `truncated` divides by the probability of the interval, which is 0 at invalid
+# parameters and turns the `-Inf` there into `NaN`. Giving the interval all the
+# probability instead keeps the density at 0 and its gradient finite. Drawing
+# from it still raises, through `native`.
+const _UnivariateWrapper =
+    Reparameterised{<:Any, <:Any, <:Any, <:Any, Univariate}
+
+function _invalid_truncated(d::Reparameterised, l, u, ::Type{T}) where {T}
+    bound(x) = x === nothing ? nothing : convert(T, x)
+    return Truncated(
+        d, bound(l), bound(u), T(-Inf), zero(T), one(T), one(T), zero(T)
+    )
+end
+function _invalid(d::Reparameterised{D, names}) where {D, names}
+    return !(valid_moments(D, Val(names), d.vals)::Bool)
+end
+
+function truncated(d::_UnivariateWrapper, l::T, u::T) where {T <: Real}
+    _invalid(d) && return _invalid_truncated(d, l, u, _restype(d, l))
+    return invoke(truncated, Tuple{UnivariateDistribution, T, T}, d, l, u)
+end
+function truncated(d::_UnivariateWrapper, l::Real, ::Nothing)
+    _invalid(d) && return _invalid_truncated(d, l, nothing, _restype(d, l))
+    return invoke(
+        truncated, Tuple{UnivariateDistribution, Real, Nothing}, d, l, nothing
+    )
+end
+function truncated(d::_UnivariateWrapper, ::Nothing, u::Real)
+    _invalid(d) && return _invalid_truncated(d, nothing, u, _restype(d, u))
+    return invoke(
+        truncated, Tuple{UnivariateDistribution, Nothing, Real}, d, nothing, u
+    )
+end
+
 # `typeof(d)(params(d)...)` cannot rebuild `Reparameterised` because the family
 # and parameter names live in type parameters, so extend `primal_distribution`
 # to strip AD wrappers via `_build` while keeping canonical order and invalid

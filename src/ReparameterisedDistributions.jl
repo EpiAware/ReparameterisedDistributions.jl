@@ -52,11 +52,11 @@ using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, ccdf_ad_safe,
 # Functions we extend for the wrapper.
 import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
     logccdf, quantile, mean, var, sampler, mode, modes,
-    skewness, kurtosis, entropy, mgf, cf, loglikelihood
+    skewness, kurtosis, entropy, mgf, cf, loglikelihood, truncated
 # Types and constructors we use without extending.
 using Distributions: Distributions, Distribution, Beta, Exponential, Gamma,
-    InverseGaussian, LogNormal, NegativeBinomial, SkewNormal,
-    Univariate, VariateForm, ValueSupport, Weibull
+    InverseGaussian, LogNormal, NegativeBinomial, SkewNormal, Truncated,
+    Univariate, UnivariateDistribution, VariateForm, ValueSupport, Weibull
 
 # Register the standard EpiAware docstring conventions before any docstrings
 # are defined (see src/docstrings.jl).

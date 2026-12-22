@@ -19,7 +19,7 @@ module ADFixtures
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
     using Distributions: Beta, Exponential, Frechet, Gamma, InverseGaussian,
         LogNormal, NegativeBinomial, SkewNormal, Weibull, censored, logpdf, cdf,
-        mean
+        mean, truncated
     using ReparameterisedDistributions: reparameterise
 
     export scenarios, backends, broken_scenario_names,
@@ -64,6 +64,19 @@ module ADFixtures
 
     function _gamma_meansd_loglik(θ, obs)
         d = reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false)
+        return sum(x -> logpdf(d, x), obs)
+    end
+
+    # The observations and the bounds of a truncation.
+    _truncation(l, u) = (Constant(_OBS), Constant(l), Constant(u))
+
+    # Truncated below, above or on both sides.
+    function _truncated_loglik(θ, obs, lower, upper)
+        d = truncated(
+            reparameterise(
+                Gamma; mean = θ[1], shape = θ[2], check_args = false
+            ), lower, upper
+        )
         return sum(x -> logpdf(d, x), obs)
     end
 
@@ -249,6 +262,31 @@ module ADFixtures
             (
                 "censored(Gamma(mean, sd)) loglik", _gamma_censored_loglik,
                 [8.0, 3.0], reals,
+            ),
+            (
+                "truncated(Gamma(mean, shape)) below", _truncated_loglik,
+                [8.0, 3.0], _truncation(2.0, nothing),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) above", _truncated_loglik,
+                [8.0, 3.0], _truncation(nothing, 30.0),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) both", _truncated_loglik,
+                [8.0, 3.0], _truncation(2.0, 30.0),
+            ),
+            # The same at a negative mean: `-Inf` with a zero gradient.
+            (
+                "truncated(Gamma(mean, shape)) below at invalid moments",
+                _truncated_loglik, [-8.0, 3.0], _truncation(2.0, nothing),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) above at invalid moments",
+                _truncated_loglik, [-8.0, 3.0], _truncation(nothing, 30.0),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) both at invalid moments",
+                _truncated_loglik, [-8.0, 3.0], _truncation(2.0, 30.0),
             ),
             (
                 "Distributions.Frechet mean (gamma rule)", _frechet_mean,
