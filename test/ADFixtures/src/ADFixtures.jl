@@ -19,7 +19,8 @@ module ADFixtures
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
     using Distributions: Bernoulli, Beta, Exponential, Frechet, Gamma,
         InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
-        SkewNormal, Weibull, censored, logpdf, cdf, logccdf, logcdf, mean
+        SkewNormal, Weibull, censored, logpdf, cdf, logccdf, logcdf,
+        loglikelihood, mean
     using ReparameterisedDistributions: GLMDistribution, reparameterise
     using SparseArrays: sparse
 

@@ -180,3 +180,83 @@ end
         @test DifferentiationInterface.gradient(f, backend, θ) ≈ ref
     end
 end
+
+# A tape recorded at one point and replayed at others. ReverseDiff keeps the
+# branches it recorded, so a density that chooses its formula from the parameters
+# has to be one step on the tape. The points take different formulas.
+@testitem "NegativeBinomial on a replayed compiled tape" tags = [
+    :ad, :reversediff,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: reparameterise
+    counts = [0, 3, 100]
+    by_a(x) = reparameterise(
+        ADFixtures.NegativeBinomial; mean = x[1], overdispersion = x[2],
+        check_args = false
+    )
+    by_k(x) = reparameterise(
+        ADFixtures.NegativeBinomial; mean = x[1], dispersion = 1 / x[2],
+        check_args = false
+    )
+    points = (
+        [101.0, 0.005], [5.0, 0.5], [1000.0, 0.1], [300.0, 0.1], [150.0, 0.005],
+        [100.0, 1.0e-12], [1.0e16, 2.0], [0.01, 3.0], [-1.0, 0.5], [3.0, -0.5],
+    )
+    @testset "$(name)" for (name, f) in (
+            ("logpdf", x -> sum(y -> ADFixtures.logpdf(by_a(x), y), counts)),
+            ("dispersion", x -> ADFixtures.logpdf(by_k(x), 100)),
+            ("loglikelihood", x -> ADFixtures.loglikelihood(by_a(x), counts)),
+            ("cdf", x -> sum(y -> ADFixtures.cdf(by_a(x), y), counts)),
+            ("logcdf", x -> ADFixtures.logcdf(by_a(x), 100)),
+            ("logccdf", x -> ADFixtures.logccdf(by_a(x), 100)),
+            ("one parameter", x -> ADFixtures.logpdf(by_a((x[1], 0.3)), 100)),
+        )
+        for start in points
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+            for x in points
+                g = ReverseDiff.gradient!(similar(x), tape, x)
+                @test g ≈ ForwardDiff.gradient(f, x)
+            end
+        end
+    end
+end
+
+# The same for the GLMs, whose kernels also choose a formula from the parameters.
+@testitem "GLM on a replayed compiled tape" tags = [
+    :ad, :reversediff,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: GLMDistribution
+    X = ADFixtures._GLM_X
+    glm(D, x; kw...) = GLMDistribution(
+        D, X, x[1:2]; intercept = x[3], check_args = false, kw...
+    )
+    function by_a(x)
+        d = glm(ADFixtures.NegativeBinomial, x; overdispersion = x[4])
+        return ADFixtures.logpdf(d, ADFixtures._GLM_COUNTS)
+    end
+    function by_k(x)
+        d = glm(ADFixtures.NegativeBinomial, x; dispersion = x[4])
+        return ADFixtures.logpdf(d, ADFixtures._GLM_COUNTS)
+    end
+    function normal(x)
+        d = glm(ADFixtures.Normal, x; sd = x[4])
+        return ADFixtures.logpdf(d, ADFixtures._GLM_REALS)
+    end
+    poisson(x) = ADFixtures.logpdf(
+        glm(ADFixtures.Poisson, x), ADFixtures._GLM_COUNTS
+    )
+    points = (
+        [0.3, -0.2, 0.5, 0.005], [0.3, -0.2, 0.5, 3.0], [1.0, 0.4, 5.0, 0.2],
+        [0.1, 0.1, 40.0, 0.5], [0.3, -0.2, -20.0, 1.0e3], [0.3, 0.2, 1.0, -1.0],
+    )
+    for f in (by_a, by_k, normal, poisson), start in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+        for x in points
+            g = ReverseDiff.gradient!(similar(x), tape, x)
+            @test g ≈ ForwardDiff.gradient(f, x)
+        end
+    end
+end

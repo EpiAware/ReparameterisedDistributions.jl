@@ -2,8 +2,8 @@
 # `_grad` companion that returns the log-density and its derivatives in one
 # pass, so a reverse pass reads the derivatives off it rather than
 # differentiating `loggamma` and `digamma`. The observations of a count or
-# binary family are data and get no tangent. ReverseDiff and Mooncake take
-# these rules through their own extensions.
+# binary family are data and get no tangent. Mooncake takes these rules through
+# its own extension.
 module ReparameterisedDistributionsChainRulesCoreExt
 
 using ChainRulesCore: ChainRulesCore, NoTangent, unthunk
