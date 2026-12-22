@@ -38,7 +38,7 @@ nb = reparameterise(NegativeBinomial; mean = 10.0, overdispersion = 0.5)
 ```
 
 ```ansi
-(10.000000000000002, 60.00000000000001)
+(10.0, 60.0)
 ```
 
 ## Invalid moments
@@ -79,6 +79,8 @@ Every other method still converts, so an invalid distribution has no mean, no qu
 |          `Weibull` |                          `mean`, `var` |                                                                as above, given the variance |
 
 `Weibull(mean, sd)` has no exact closed form. Its gradient stays exact under automatic differentiation.
+
+`NegativeBinomial` computes its density, distribution function, moments and draws from the mean and overdispersion directly. They stay accurate as the overdispersion falls to zero, where the distribution is the Poisson. `native` raises an error close to a Poisson, because the native parameters cannot hold the distribution there.
 
 A family is registered with two methods, documented in [Adding a reparameterisation](/developer/adding-a-reparameterisation#adding-a-reparameterisation), with the reference in [Public API](/lib/public#public-api).
 
@@ -124,10 +126,10 @@ logpdf(glm, [3, 2, 4, 5])
 ```
 
 ```ansi
--7.548485592069577
+-7.548485592069589
 ```
 
-Poisson and NegativeBinomial with the log link, Normal with the identity link and Bernoulli with the logit link are fast. Any other family registered by `mean` also works, given its `link`.
+Poisson and NegativeBinomial with the log link, Normal with the identity link and Bernoulli with the logit link are fast. `Gamma`, `LogNormal`, `Beta`, `InverseGaussian` and `Weibull` also work, given a `link`.
 
 ## Learning more
 - Work through [Priors on moments](/tutorials/priors-on-moments#priors-on-moments) to see what a prior on a moment implies in native coordinates, and how to fit one.

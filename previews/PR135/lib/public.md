@@ -58,16 +58,18 @@ covariates `X`.
 Each `y[i]` follows `family` with mean `linkinv(intercept + X[i, :]' * beta +
 offset[i])` and the family's other parameters, such as `dispersion` for
 `NegativeBinomial` (as in `reparameterise(NegativeBinomial; mean,
-dispersion)`) or `sd` for `Normal`.
+dispersion)`; `overdispersion` works too) or `sd` for `Normal`.
 
 `Poisson` and `NegativeBinomial` with the log link, `Normal` with the identity
 link and `Bernoulli` with the logit link are fast. They follow Stan's
 `poisson_log_glm`, `neg_binomial_2_log_glm`, `normal_id_glm` and
-`bernoulli_logit_glm`. Any other family registered by `mean`, such as `Gamma`
-by `mean` and `shape`, also works.
+`bernoulli_logit_glm`. `Gamma`, `LogNormal`, `Beta`, `InverseGaussian` and
+`Weibull` also work, with the parameters that `reparameterise` takes beside
+their `mean`. So does a family you register by `mean`.
 
 # Arguments
-- `family`: the observation family, such as `Poisson`.
+- `family`: the observation family, such as `Poisson`, as a type or an
+  instance.
 - `X`: the covariates, one row per observation; a sparse matrix works too.
 - `beta`: the coefficients, one per column of `X`.
 
@@ -76,6 +78,9 @@ by `mean` and `shape`, also works.
   fast families, and required for any other.
 - `intercept`: `0` by default.
 - `offset`: a vector added to each linear predictor, or `nothing`.
+- `check_args`: whether to reject an invalid `dispersion`, `overdispersion` or
+  `sd`, `true` by default. With `false`, `logpdf` is `-Inf` there, as a
+  sampler needs.
 - the family's other parameters, by name.
 
 # Fields
@@ -127,8 +132,7 @@ conversion is resolved at compile time.
 
 The native distribution a wrapper's alternative parameters convert to.
 
-Every density, moment and sampling method on a `Reparameterised` goes through
-this, so it is also the way to reach the native parameters — the ones the
+Most methods on a `Reparameterised` go through this, so it is also the way to reach the native parameters — the ones the
 wrapped family was actually built from — when the moments alone are not
 enough: `params(native(d))` rather than `params(d)`. Throws a `DomainError`
 if `d`'s parameters are invalid — see [`valid_moments`](@ref).

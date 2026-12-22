@@ -211,24 +211,27 @@ no_data_text = "No measurements are available for this build.";
 ```
 
 ```
+Test Summary:               | Total     Time
+Testing benchmarks          |     0  1m11.4s
+  ADTypes.AutoForwardDiff() |     0  1m11.4s
 Test Summary:               | Total   Time
-Testing benchmarks          |     0  45.8s
-  ADTypes.AutoForwardDiff() |     0  45.8s
-Test Summary:               | Total   Time
-Testing benchmarks          |     0  37.3s
-  ADTypes.AutoReverseDiff() |     0  37.3s
-Test Summary:                                                                                     | Total     Time
-Testing benchmarks                                                                                |     0  2m18.1s
-  ADTypes.AutoEnzyme(mode=EnzymeCore.ForwardMode{false, EnzymeCore.FFIABI, false, true, false}()) |     0  2m18.1s
-Test Summary:                                                                                            | Total     Time
-Testing benchmarks                                                                                       |     0  1m25.0s
-  ADTypes.AutoEnzyme(mode=EnzymeCore.ReverseMode{false, true, false, EnzymeCore.FFIABI, false, false}()) |     0  1m25.0s
+Testing benchmarks          |     0  59.0s
+  ADTypes.AutoReverseDiff() |     0  59.0s
+Test Summary:                           | Total   Time
+Testing benchmarks                      |     0  46.2s
+  ADTypes.AutoReverseDiff(compile=true) |     0  46.2s
+Test Summary:                                                                                      | Total     Time
+Testing benchmarks                                                                                 |     0  2m22.9s
+  ADTypes.AutoEnzyme(mode=EnzymeCore.ForwardMode{false, EnzymeCore.FFIABI, false, false, false}()) |     0  2m22.9s
+Test Summary:                                                                                             | Total     Time
+Testing benchmarks                                                                                        |     0  1m43.6s
+  ADTypes.AutoEnzyme(mode=EnzymeCore.ReverseMode{false, false, false, EnzymeCore.FFIABI, false, false}()) |     0  1m43.6s
 Test Summary:            | Total     Time
-Testing benchmarks       |     0  1m41.3s
-  ADTypes.AutoMooncake() |     0  1m41.3s
+Testing benchmarks       |     0  2m26.9s
+  ADTypes.AutoMooncake() |     0  2m26.9s
 Test Summary:                   | Total     Time
-Testing benchmarks              |     0  1m03.1s
-  ADTypes.AutoMooncakeForward() |     0  1m03.1s
+Testing benchmarks              |     0  1m27.6s
+  ADTypes.AutoMooncakeForward() |     0  1m27.6s
 
 ```
 
@@ -245,14 +248,15 @@ have_data ? markdown_table(summarise(rel, n_total)) :
     MarkdownOutput(no_data_text)
 ```
 
-| Backend            | Relative time | Relative allocations | Scenarios |
-|:------------------ | -------------:| --------------------:| ---------:|
-| Enzyme forward     |          0.73 |                  NaN |     19/19 |
-| ForwardDiff        |           1.0 |                  1.0 |     19/19 |
-| Enzyme reverse     |          1.22 |                 1.38 |     19/19 |
-| Mooncake reverse   |           2.3 |                  1.0 |     19/19 |
-| Mooncake forward   |          4.32 |                 5.87 |     19/19 |
-| ReverseDiff (tape) |         33.52 |               150.76 |     19/19 |
+| Backend                | Relative time | Relative allocations | Scenarios |
+|:---------------------- | -------------:| --------------------:| ---------:|
+| Enzyme forward         |          0.94 |                 2.02 |     36/36 |
+| ForwardDiff            |           1.0 |                  1.0 |     36/36 |
+| Enzyme reverse         |          1.55 |                 1.19 |     36/36 |
+| Mooncake reverse       |          3.05 |                 1.28 |     36/36 |
+| Mooncake forward       |          4.92 |                  5.9 |     36/36 |
+| ReverseDiff (tape)     |         23.52 |                58.28 |     36/36 |
+| ReverseDiff (compiled) |         23.55 |                58.28 |     36/36 |
 
 ### Spread across scenarios
 
