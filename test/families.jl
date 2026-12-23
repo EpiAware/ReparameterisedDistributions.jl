@@ -382,11 +382,9 @@ end
         )
     ) > m
 
-    # The limit itself is not a NegativeBinomial: r = 1 / a diverges.
-    @test_throws DomainError reparameterise(
-        NegativeBinomial; mean = m,
-        overdispersion = 0.0
-    )
+    # The limit itself is the Poisson.
+    limit = reparameterise(NegativeBinomial; mean = m, overdispersion = 0.0)
+    @test logpdf(limit, 7) ≈ logpdf(Poisson(m), 7)
 end
 
 @testitem "the closed forms validate their moments" begin
@@ -532,12 +530,17 @@ end
 
     # Guard the guard: if the extraction above silently matched nothing, the
     # loop below would pass vacuously.
-    @test length(registered) == 16
+    @test length(registered) == 12
 
     # A `to_native` registered with no matching `valid_moments` compiles and
     # passes every check above: the 3-arg fallback reports it always valid,
     # so the omission is silent rather than caught here or at construction.
     @test issetequal(registered, _registered_pairs(RD.valid_moments))
+
+    # One method gives a family with a `(:mean, :sd)` form its variance form.
+    by_sd = [D for (D, names) in registered if names == (:mean, :sd)]
+    @test length(by_sd) == 5
+    append!(registered, [(D, (:mean, :var)) for D in by_sd])
 
     for (D, names) in registered
         args = (Type{D}, Val{names}, NTuple{length(names), Float64})
