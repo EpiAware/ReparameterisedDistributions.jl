@@ -33,8 +33,7 @@ end
     using ReparameterisedDistributions: test_reparameterisation
 
     # Every registered (family, names) pair, with a valid point and the
-    # invalid points its guard has to reject. `Roots` is loaded so the two
-    # Weibull pairs, whose conversion is a root-find, have a solver.
+    # invalid points its guard has to reject.
     #
     # Whatever a later family adds, it belongs here too: this is the same
     # call an external package makes to check its own registration, so

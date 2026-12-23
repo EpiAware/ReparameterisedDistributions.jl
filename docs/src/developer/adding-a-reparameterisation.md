@@ -124,7 +124,8 @@ end
 The root-find runs on the parameters stripped to their primal type, and the exact derivative is recovered afterwards by an implicit-function-theorem correction, so the conversion stays differentiable whatever the solver returns.
 The predicate `valid_moments` carries an extra duty here: it must also exclude requests the bracket cannot answer, so the solver is never reached with them.
 
-`Weibull` by mean and standard deviation is the worked example in the package itself (`src/families.jl`), and the solver backend is supplied by a package extension, so a numeric family needs `Roots` loaded.
+The solver is supplied by a package extension, so a family that calls `solve_moment` needs `Roots` loaded.
+`Weibull` by mean and standard deviation (`src/families.jl`) gets its derivative in the same way, but starts from a formula close to the root, so it needs no solver and is faster.
 
 ## Testing a registration
 

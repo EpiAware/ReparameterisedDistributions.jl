@@ -21,7 +21,9 @@ module ADFixtures
         InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
         SkewNormal, Weibull, censored, logpdf, cdf, logccdf, logcdf,
         logdiffcdf, loglikelihood, mean, truncated
+    import ReparameterisedDistributions as RD
     using ReparameterisedDistributions: GLMDistribution, reparameterise
+    using SpecialFunctions: gamma
     using SparseArrays: sparse
 
     export scenarios, backends, broken_scenario_names,
@@ -281,16 +283,35 @@ module ADFixtures
         return sum(x -> logpdf(d, x), obs)
     end
 
-    # The one NUMERIC family: the conversion is a solver-backed root-find rather
-    # than exact algebra (see src/numeric.jl and the Weibull registration in
-    # src/families.jl), so this is the scenario that exercises the
-    # implicit-function-theorem correction under every wired backend, not just
-    # ForwardDiff.
+    # The one family with no exact formula, so its derivative comes from the
+    # implicit function theorem (see src/families.jl).
     function _weibull_meansd_loglik(θ, obs)
         d = reparameterise(
             Weibull; mean = θ[1], sd = θ[2], check_args = false
         )
         return sum(x -> logpdf(d, x), obs)
+    end
+
+    # A family registered elsewhere, which finds its root with `solve_moment`:
+    # the Weibull by its mean and coefficient of variation.
+    const _CVMean = Val{(:cv, :mean)}
+    RD.valid_moments(::Type{Weibull}, ::_CVMean, vals) = all(>(0), vals)
+    function RD.to_native(::Type{Weibull}, names::_CVMean, vals)
+        cv, mean = vals
+        s = RD.solve_moment(
+            Weibull, names, (s, v) -> RD._weibull_residual(s, (one(s), v[1])),
+            RD._weibull_deriv, pvals -> (-4.0, 8.0), vals
+        )
+        shape = exp(s)
+        return Weibull(
+            shape, mean / gamma(1 + 1 / shape); check_args = false
+        )
+    end
+    function _weibull_cvmean_loglik(θ, obs)
+        d = reparameterise(
+            Weibull; cv = θ[1], mean = θ[2], check_args = false
+        )
+        return loglikelihood(d, obs)
     end
 
     # Converts to the native Weibull once, not once per observation. The Hessian
@@ -417,6 +438,10 @@ module ADFixtures
             ),
             ("Beta(mean, sd) loglik", _beta_meansd_loglik, [0.3, 0.1], props),
             (
+                "Beta(mean, sd) loglik with a second parameter of 1",
+                _beta_meansd_loglik, [0.5, sqrt(1 / 12)], props,
+            ),
+            (
                 "InverseGaussian(mean, sd) loglik", _invgauss_meansd_loglik,
                 [3.0, 2.0], reals,
             ),
@@ -424,9 +449,12 @@ module ADFixtures
                 "Weibull(mean, sd) loglik", _weibull_meansd_loglik, [8.0, 3.0],
                 reals,
             ),
-            # Near the edge of the moments the solver can reach (see
-            # `_weibull_shape_max` in src/families.jl), where a solve on
-            # `Dual` numbers would be unreliable. On the edge itself every
+            (
+                "Weibull(cv, mean) loglik, by solve_moment",
+                _weibull_cvmean_loglik, [0.4, 8.0], reals,
+            ),
+            # Near the edge of the moments that are supported (see
+            # `_weibull_shape_max` in src/families.jl). On the edge itself every
             # backend gives NaN or Inf.
             (
                 "Weibull(mean, sd) loglik (near CV window edge)",
@@ -603,8 +631,6 @@ module ADFixtures
     "Scenario names broken on every backend."
     broken_scenario_names() = String[]
 
-    # Weibull is the one family converted by a root-find. The Enzyme and
-    # Mooncake extensions keep AD out of the solver, so it needs no entry here.
     "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
     function backend_broken_scenarios()
         return Dict{String, Set{String}}()

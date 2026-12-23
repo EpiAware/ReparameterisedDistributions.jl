@@ -4,7 +4,7 @@
 
 ## Scope
 
-It adds a rule that keeps Enzyme out of the root-find behind a numeric conversion, such as `Weibull` by mean and standard deviation.
+It adds a rule that keeps Enzyme out of the root-find behind a family that calls `solve_moment`.
 The package gives the derivative of the root itself, from the implicit function theorem.
 Load Enzyme to get it.
 
