@@ -82,6 +82,21 @@ end
     @test ratio(1_000_000) ≈ ratio(999_999) atol = 1.0e-7
 end
 
+@testitem "NegativeBinomial takes a count promoted to a dual number" setup = [
+    NegBinExact,
+] begin
+    # As the bound of a truncation is, along with the parameters, on a
+    # ReverseDiff tape.
+    count = ForwardDiff.Dual(3.0, 0.0)
+    dual(x) = ForwardDiff.Dual(x, 1.0)
+    for a in (0.0, 1.0e-6, 0.5), f in (logpdf, pdf, cdf, logccdf)
+        tracked, plain = by_a(dual(10.0), dual(a)), by_a(10.0, a)
+        @test ForwardDiff.value(f(tracked, count)) ≈ f(plain, 3)
+        @test ForwardDiff.value(loglikelihood(tracked, [count, count])) ≈
+            2 * logpdf(plain, 3)
+    end
+end
+
 @testitem "NegativeBinomial in Float32 at a large count" setup = [
     NegBinExact,
 ] begin
@@ -364,6 +379,9 @@ end
     for (m, a, y) in (
             (100.0, 0.01, 90), (1000.0, 0.5, 100), (1000.0, 0.5, 101),
             (500.0, 10.0, 150), (1000.0, 0.02, 1000), (1000.0, 0.02, 999),
+            # 4 sds above the mean, and a count on either side of 100.
+            (10.0, 0.15, 30), (10.0, 1.4625, 60), (80.0, 0.1, 100),
+            (80.0, 0.1, 101),
         )
         slope(m, a) = ForwardDiff.gradient(p -> cdf(by_a(p...), y), [m, a])
         for (dm, da) in ((1.0e-9, 0.0), (0.0, 1.0e-9))
