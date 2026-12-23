@@ -34,6 +34,7 @@ julia> (params(d), round(mean(d); digits = 4), round(std(d); digits = 4))
 module ReparameterisedDistributions
 
 using Random: AbstractRNG
+using PrecompileTools: @compile_workload, @setup_workload
 # Docstring-template machinery used by src/docstrings.jl (imports are
 # centralised here per the kit's import-centralisation gate).
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
@@ -95,5 +96,8 @@ include("testing.jl")
 @static if VERSION >= v"1.11"
     include("public.jl")
 end
+
+# Compile the common calls ahead, so the first ones in a session are quick.
+include("precompile.jl")
 
 end # module ReparameterisedDistributions
