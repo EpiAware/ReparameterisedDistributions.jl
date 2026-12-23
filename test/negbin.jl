@@ -34,20 +34,22 @@ end
     NegBinExact,
 ] begin
     setprecision(BigFloat, 1000) do
-        for (T, tol) in ((Float64, 1.0e-12), (Float32, 1.0e-4)),
+        for (T, tol, slope_tol) in (
+                    (Float64, 1.0e-9, 1.0e-6), (Float32, 1.0e-4, 1.0e-4),
+                ),
                 y in counts, m in T.(means), a in T.(overdispersions)
             value = exact(y, big(m), big(a))
             dm, da = exact_gradient(y, big(m), big(a))
             # Relative to the answer, or absolute when it is below 1.
-            close(x, ref) = abs(x - ref) <= tol * max(1, abs(ref))
+            close(x, ref, tol = tol) = abs(x - ref) <= tol * max(1, abs(ref))
 
             f(p) = logpdf(by_a(p[1], p[2]), y)
             g = ForwardDiff.gradient(f, [m, a])
             @test f([m, a]) isa T
             @test eltype(g) == T
             @test close(f([m, a]), value)
-            @test close(g[1], dm)
-            @test close(g[2], da)
+            @test close(g[1], dm, slope_tol)
+            @test close(g[2], da, slope_tol)
 
             # By dispersion k = 1 / a, on the log scale a sampler works on.
             iszero(a) && continue
@@ -57,9 +59,27 @@ end
             end
             @test close(logpdf(by_k(m, inv(a)), y), exact(y, big(m), inv(K)))
             T == Float64 && @test abs(slope + da / K) <=
-                1.0e-10 * max(1, abs(da / K))
+                1.0e-9 * max(1, abs(da / K))
         end
     end
+end
+
+@testitem "NegativeBinomial does not jump where its formula changes" setup = [
+    NegBinExact,
+] begin
+    # The formula changes at an overdispersion of 1e-4 and at a count of 1e6.
+    below = prevfloat(1.0e-4)
+    for m in (0.3, 10.0, 500.0, 1.0e6), y in (0, 3, 12, 480, 1_000_000)
+        f(p) = logpdf(by_a(p[1], p[2]), y)
+        left, right = f([m, below]), f([m, 1.0e-4])
+        @test left ≈ right rtol = 1.0e-9 atol = 1.0e-9
+        slopes = map(a -> ForwardDiff.gradient(f, [m, a]), (below, 1.0e-4))
+        @test slopes[1] ≈ slopes[2] rtol = 1.0e-6 atol = 1.0e-6
+    end
+    # The formulas agree at the largest count that uses the faster one.
+    d = by_a(1.0e6, 0.01)
+    ratio(y) = logpdf(d, y + 1) - logpdf(d, y)
+    @test ratio(1_000_000) ≈ ratio(999_999) atol = 1.0e-7
 end
 
 @testitem "NegativeBinomial in Float32 at a large count" setup = [
@@ -389,6 +409,20 @@ end
         @test_throws DomainError mean(bad)
         @test_throws DomainError var(bad)
         @test_throws DomainError rand(bad)
+    end
+end
+
+@testitem "NegativeBinomial quantile at a large mean, near a Poisson" setup = [
+    NegBinExact,
+] begin
+    # The search starts from the Poisson's quantile, which is above the answer
+    # for some of these and below it for others.
+    for a in (0.0, 1.0e-10, 1.0e-9), m in (1.0e3, 1.0e9, 1.0e10),
+            q in (1.0e-6, 0.3, 0.5, 0.9, 1 - 1.0e-9, 1 - 1.0e-15)
+        d = by_a(m, a)
+        k = quantile(d, q)
+        @test cdf(d, k) >= q
+        @test cdf(d, k - 1) < q
     end
 end
 

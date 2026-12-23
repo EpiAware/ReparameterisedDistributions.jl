@@ -106,6 +106,25 @@ parameters.
 Naming one that is not registered for `d`'s family raises a `DomainError`
 rather than applying the factor under different semantics.
 
+## GLM likelihoods
+
+`GLMDistribution` is the likelihood of a generalised linear model: the distribution of an observation vector given covariates `X`.
+It can sit on the left of `~` in a Turing model.
+
+```@example getting-started
+using ReparameterisedDistributions: GLMDistribution
+
+X = [0.5; -0.5; 0.0; 1.0;;]
+glm = GLMDistribution(
+    NegativeBinomial, X, [0.3]; intercept = 1.0, dispersion = 5.0
+)
+
+logpdf(glm, [3, 2, 4, 5])
+```
+
+Poisson and NegativeBinomial with the log link, Normal with the identity link and Bernoulli with the logit link are fast.
+`Gamma`, `LogNormal`, `Beta`, `InverseGaussian` and `Weibull` also work, given a `link`.
+
 ## Learning more
 
 - Work through [Priors on moments](@ref priors-on-moments) to see what a

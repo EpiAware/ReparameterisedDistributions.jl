@@ -55,9 +55,14 @@ import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
     logccdf, quantile, mean, var, sampler, mode, modes,
     skewness, kurtosis, entropy, mgf, cf, loglikelihood
 # Types and constructors we use without extending.
-using Distributions: Distributions, Distribution, Beta, Exponential, Gamma,
-    InverseGaussian, LogNormal, NegativeBinomial, Poisson, SkewNormal,
-    Univariate, VariateForm, ValueSupport, Weibull
+using Distributions: Distributions, Distribution, Bernoulli, Beta, Exponential,
+    Gamma, InverseGaussian, LogNormal, Multivariate, NegativeBinomial, Normal,
+    Poisson, SkewNormal, Univariate, VariateForm, ValueSupport, Weibull
+# The multivariate interface `GLMDistribution` implements, as Distributions.jl
+# documents for a new multivariate distribution.
+import Distributions: _logpdf, _rand!
+# The links and stable log-sum terms of the GLM kernels (src/glm.jl).
+using LogExpFunctions: log1pexp, logistic, logit
 
 # Register the standard EpiAware docstring conventions before any docstrings
 # are defined (see src/docstrings.jl).
@@ -81,6 +86,8 @@ include("numeric.jl")
 include("families.jl")
 # The NegativeBinomial density in its own parameters, accurate near a Poisson.
 include("negbin.jl")
+# Generalised linear model likelihoods over an observation vector.
+include("glm.jl")
 # The interface test suite's stub; its implementation is a package extension
 # on Test, so a test suite reaches it with `using Test`.
 include("testing.jl")

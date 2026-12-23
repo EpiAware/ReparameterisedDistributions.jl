@@ -7,7 +7,8 @@
 #
 # It is Loader's saddle-point form, as in R's `dnbinom_mu`: a deviance, which is
 # 0 where y = mean, plus small terms. No two large terms cancel, so it is also
-# accurate at large counts and in Float32.
+# accurate at large counts and in Float32. Away from the Poisson the density uses
+# the usual formula, which is faster (see `_far_from_poisson`).
 
 # log1p(u) / u. At a small `u` only the series keeps the derivative's digits.
 function _log1p_ratio(u)
@@ -18,11 +19,21 @@ function _log1p_ratio(u)
     return oftype(u, series)
 end
 
-# ((1 + u) * log1p(u) - u) / u^2 for abs(u) <= 0.1, from the series of log1p in
-# s = u / (2 + u).
+# log1p(u) = 2s + 2s^3 * _log1p_series(s) at s = u / (2 + u), for abs(u) <= 0.1.
+function _log1p_series(s)
+    return evalpoly(s * s, (1 / 3, 1 / 5, 1 / 7, 1 / 9, 1 / 11, 1 / 13))
+end
+
+# (u - log1p(u)) / u^2 for abs(u) <= 0.1.
+function _log1p_loss_ratio(u)
+    s = u / (2 + u)
+    return oftype(u, (1 - 2 * s * _log1p_series(s) / (2 + u)) / (2 + u))
+end
+
+# ((1 + u) * log1p(u) - u) / u^2 for abs(u) <= 0.1.
 function _deviance_ratio(u)
     s = u / (2 + u)
-    series = evalpoly(s * s, (1 / 3, 1 / 5, 1 / 7, 1 / 9, 1 / 11, 1 / 13))
+    series = _log1p_series(s)
     return oftype(u, (1 + 2 * (1 + u) * s * series / (2 + u)) / (2 + u))
 end
 
@@ -40,6 +51,18 @@ function _stirling_error(z)
         )
     )
     return oftype(z, z * series)
+end
+
+# Its derivative.
+function _stirling_error_slope(z)
+    if z > 0.1
+        x = inv(z)
+        return oftype(z, (log(x) - digamma(x) - z / 2) * x^2)
+    end
+    series = evalpoly(
+        z * z, (1 / 12, -1 / 120, 1 / 252, -1 / 240, 1 / 132, -691 / 32760)
+    )
+    return oftype(z, series)
 end
 
 # The part of the log-density that depends on neither parameter:
@@ -177,8 +200,9 @@ function _negbin_tail(y, mean, a, ::Type{T}) where {T}
     else
         log_p = log_pdf(y + 1) + log(_fraction_above(y, mean, a))
     end
-    # Rounding can take a probability of 1 just past it.
-    return below, convert(T, min(log_p, zero(log_p)))
+    # Rounding can take a probability of 1 just past it. `min` would drop the
+    # derivative of one that is exactly 1.
+    return below, convert(T, primal(log_p) > 0 ? zero(log_p) : log_p)
 end
 
 # log(1 - exp(x)) for x <= 0.
@@ -207,12 +231,15 @@ _check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
 # `f(args...)`, which the ReverseDiff extension records as one step. A compiled
 # tape replays the branches it was recorded with, so a function that chooses its
 # formula from the parameters would replay the wrong one at another point.
-_one_step(f, args...) = f(args...)
+# `f` must not capture anything that is differentiated. Its arguments are
+# numbers, or a tuple of them and then at most one more.
+_one_step(f::F, x) where {F} = f(x)
+_one_step(f::F, x, y) where {F} = f(x, y)
 
-# Checked on plain numbers, as in `_valid`.
-function _valid_negbin(mean, a)
-    return all(x -> isfinite(x) && x >= 0, (primal(mean), primal(a)))
-end
+# Checked on plain numbers, as in `_valid`. The GLMs use these too.
+_nonnegative(x) = isfinite(primal(x)) && primal(x) >= 0
+_positive(x) = isfinite(primal(x)) && primal(x) > 0
+_valid_negbin(mean, a) = _nonnegative(mean) && _nonnegative(a)
 
 # The type of the result, which an integer count leaves as the parameters'.
 _negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)
@@ -228,16 +255,50 @@ function _negbin_logpdf(y, mean, a, start, ::Type{T}) where {T}
     )
 end
 
+# Away from the Poisson the usual formula, in loggamma, is accurate and faster.
+# Its terms grow with 1 / a and with the count, and their rounding with them, so
+# it is for the range that keeps that small.
+function _far_from_poisson(largest, mean, a)
+    m, k = primal(mean), primal(a)
+    min_a, max_count = eps(typeof(k)) < 1.0e-10 ? (1.0e-4, 1.0e6) : (0.1, 100.0)
+    return k >= min_a && largest <= max_count && 0 < m < 1.0e15
+end
+
+# What the counts share.
+function _gamma_terms(mean, a)
+    r, m = inv(a), a * mean
+    l = log1p(m)
+    # log(m / (1 + m)), in the form that keeps its slope on each side of 1.
+    each = m < 1 ? log(m) - l : -log1p(inv(m))
+    return (; r, start = loggamma(r), zeros = -r * l, each)
+end
+
+function _negbin_logpdf_gamma(y, (; r, start, zeros, each))
+    iszero(y) && return zeros
+    return loggamma(y + r) - start - loggamma(oftype(primal(r), y + 1)) +
+        zeros + y * each
+end
+
 # The log-density of one count and of several, with every check on the
 # parameters inside, so that both work as one step.
 function _negbin_loglik(y::Real, mean, a)
     T = _negbin_type(mean, a, typeof(y))
     (_valid_negbin(mean, a) && _is_count(y)) || return convert(T, -Inf)
+    if _far_from_poisson(y, mean, a)
+        return convert(T, _negbin_logpdf_gamma(y, _gamma_terms(mean, a)))
+    end
     return _negbin_logpdf(y, mean, a, _stirling_error(a), T)
 end
 function _negbin_loglik(y::AbstractArray, mean, a)
     T = _negbin_type(mean, a, eltype(y))
     (_valid_negbin(mean, a) && all(_is_count, y)) || return convert(T, -Inf)
+    if _far_from_poisson(maximum(y; init = 0), mean, a)
+        terms = _gamma_terms(mean, a)
+        return sum(
+            yi -> convert(T, _negbin_logpdf_gamma(yi, terms)), y;
+            init = zero(T)
+        )
+    end
     start = _stirling_error(a)
     return sum(yi -> _negbin_logpdf(yi, mean, a, start, T), y; init = zero(T))
 end
