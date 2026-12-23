@@ -56,7 +56,8 @@ import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
 # Types and constructors we use without extending.
 using Distributions: Distributions, Distribution, Bernoulli, Beta, Exponential,
     Gamma, InverseGaussian, LogNormal, Multivariate, NegativeBinomial, Normal,
-    Poisson, SkewNormal, Univariate, VariateForm, ValueSupport, Weibull
+    Poisson, SkewNormal, Truncated, Univariate, VariateForm, ValueSupport,
+    Weibull
 # The multivariate interface `GLMDistribution` implements, as Distributions.jl
 # documents for a new multivariate distribution.
 import Distributions: _logpdf, _rand!

@@ -23,9 +23,10 @@ dispersion)`; `overdispersion` works too) or `sd` for `Normal`.
 `Poisson` and `NegativeBinomial` with the log link, `Normal` with the identity
 link and `Bernoulli` with the logit link are fast. They follow Stan's
 `poisson_log_glm`, `neg_binomial_2_log_glm`, `normal_id_glm` and
-`bernoulli_logit_glm`. `Gamma`, `LogNormal`, `Beta`, `InverseGaussian` and
-`Weibull` also work, with the parameters that `reparameterise` takes beside
-their `mean`. So does a family you register by `mean`.
+`bernoulli_logit_glm`. `Exponential`, `Gamma`, `LogNormal`, `Beta`,
+`InverseGaussian` and `Weibull` also work, with the parameters that
+`reparameterise` takes beside their `mean`. So does a family you register by
+`mean`.
 
 # Arguments
 - `family`: the observation family, such as `Poisson`, as a type or an

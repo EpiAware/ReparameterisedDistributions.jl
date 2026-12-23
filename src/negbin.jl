@@ -226,7 +226,9 @@ end
 
 # The density holds where the native parameters do not, so building one does not
 # need them.
-_check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
+const _NegBinNames =
+    Union{Val{(:mean, :overdispersion)}, Val{(:dispersion, :mean)}}
+_check_conversion(::Type{NegativeBinomial}, ::_NegBinNames, vals) = nothing
 
 # `f(args...)`, which the ReverseDiff extension records as one step. A compiled
 # tape replays the branches it was recorded with, so a function that chooses its
