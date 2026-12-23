@@ -200,10 +200,6 @@ function _mean_overdispersion(
     return mean, inv(dispersion)
 end
 
-function _valid(d::Reparameterised{D, names}) where {D, names}
-    return valid_moments(D, Val(names), d.vals)::Bool
-end
-
 # The density holds where the native parameters do not, so building one does not
 # need them.
 _check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
@@ -213,7 +209,10 @@ _check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
 # formula from the parameters would replay the wrong one at another point.
 _one_step(f, args...) = f(args...)
 
-_valid_negbin(mean, a) = isfinite(mean) && mean >= 0 && isfinite(a) && a >= 0
+# Checked on plain numbers, as in `_valid`.
+function _valid_negbin(mean, a)
+    return all(x -> isfinite(x) && x >= 0, (primal(mean), primal(a)))
+end
 
 # The type of the result, which an integer count leaves as the parameters'.
 _negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)
