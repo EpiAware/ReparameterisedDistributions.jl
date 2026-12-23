@@ -311,35 +311,14 @@ end
 # `digamma` is increasing and `1 + 2u > 1 + u` for `u > 0`: the CV is a
 # strictly decreasing, bijective function of the shape, so any
 # sign-changing bracket finds the unique root safely.
-#
-# For a small `u` the two terms nearly cancel, which loses most digits in
-# Float32, so it uses the series of logΓ(1 + x) there: the terms in `u^n` are
-# (-1)^n ζ(n) (2^n - 2) / n, from n = 2. Float64 has digits to spare and keeps
-# the direct form, because the series there makes an Enzyme bug crash Julia for
-# a reverse-mode Hessian.
-const _WEIBULL_SERIES = ntuple(12) do i
-    n = i + 1
-    (-1)^n * zeta(n) * (2.0^n - 2) / n
-end
-const _WEIBULL_SLOPE_SERIES = ntuple(i -> (i + 1) * _WEIBULL_SERIES[i], 12)
-
-function _use_weibull_series(u)
-    return eps(typeof(primal(u))) > 1.0e-10 && u < 0.02
-end
-
 function _weibull_residual(s, vals)
     mean, sd = vals
     u = exp(-s)
-    log_ratio = _use_weibull_series(u) ?
-        u^2 * evalpoly(u, oftype.(u, _WEIBULL_SERIES)) :
-        loggamma(1 + 2u) - 2 * loggamma(1 + u)
-    return log_ratio - log1p((sd / mean)^2)
+    return loggamma(1 + 2u) - 2 * loggamma(1 + u) - log1p((sd / mean)^2)
 end
 
 function _weibull_deriv(s, vals)
     u = exp(-s)
-    _use_weibull_series(u) &&
-        return -u^2 * evalpoly(u, oftype.(u, _WEIBULL_SLOPE_SERIES))
     return 2u * (digamma(1 + u) - digamma(1 + 2u))
 end
 
