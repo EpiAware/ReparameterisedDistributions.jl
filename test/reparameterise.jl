@@ -443,7 +443,7 @@ end
 
 @testitem "EpiAwareADTools.primal_distribution strips AD wrappers cleanly" begin
     using Distributions, ForwardDiff
-    const primal_dist = ReparameterisedDistributions.primal_distribution
+    using EpiAwareADTools: primal_distribution as primal_dist
 
     d_dual = reparameterise(
         Gamma;
@@ -471,6 +471,41 @@ end
         sd = ForwardDiff.Dual(2.0, 0.0), check_args = false
     )
     @test params(primal_dist(d_invalid)) === (-1.0, 2.0)
+end
+
+@testitem "The support is known without a conversion" begin
+    using Distributions
+    # With invalid parameters, which have no native distribution.
+    laws = (
+        (Beta, (; mean = 2.0, sd = 0.1)), (Exponential, (; rate = -1.0)),
+        (Gamma, (; mean = -1.0, sd = 1.0)),
+        (InverseGaussian, (; mean = -1.0, sd = 1.0)),
+        (LogNormal, (; mean = -1.0, sd = 1.0)),
+        (SkewNormal, (; centre = 0.0, mass_below_centre = 2.0, scale = 1.0)),
+        (Weibull, (; mean = -1.0, sd = 1.0)),
+        (NegativeBinomial, (; mean = -1.0, overdispersion = 0.5)),
+    )
+    for (D, vals) in laws
+        d = reparameterise(D; vals..., check_args = false)
+        @test extrema(d) == extrema(D())
+    end
+end
+
+@testitem "map_params rebuilds a law by its own parameters" begin
+    using Distributions
+    using EpiAwareADTools: map_params
+    d = reparameterise(Gamma; sd = 3.0, mean = 8.0)
+    seen = Float64[]
+    @test map_params(x -> (push!(seen, x); x), d) === d
+    @test seen == collect(params(d))
+    @test (@inferred map_params(x -> 2x, d)) ==
+        reparameterise(Gamma; mean = 16.0, sd = 6.0)
+    # A sampler can propose invalid values, which must not raise.
+    @test params(map_params(-, d)) == (-8.0, -3.0)
+    for cut in (truncated, censored)
+        t = cut(d, 2.0, 12.0)
+        @test map_params(identity, t) == t
+    end
 end
 
 # ForwardDiff breaks a tie by the derivative, so the checks must not compare its

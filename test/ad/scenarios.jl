@@ -558,13 +558,18 @@ end
 
 # `truncated` works out the probability of its interval when it is built, so a
 # tape must work it out again, and check the parameters again, on each replay.
-@testitem "Truncated families on a replayed compiled tape" tags = [
+@testitem "Truncated and censored families on a replayed tape" tags = [
     :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
     using ReverseDiff: ReverseDiff
     using ForwardDiff: ForwardDiff
     using ReparameterisedDistributions: Distributions, reparameterise
+    using EpiAwareADTools: forward_differentiated, logpdf_ad_safe
     using .Distributions
+    # As a delay or a sum of delays is scored, by rebuilding the law with
+    # `map_params` on each replay.
+    total(d, x) = sum(xi -> logpdf_ad_safe(d, xi), x)
+    rebuilt(d, x) = forward_differentiated(total, d, (x, x + 1.0))
     cases = (
         (Gamma, (:mean, :sd), [8.0, 3.0], [5.0, 1.0], [-8.0, 3.0]),
         (LogNormal, (:mean, :sd), [8.0, 3.0], [5.0, 1.0], [8.0, 0.0]),
@@ -574,14 +579,15 @@ end
             [8.0, 0.5], [5.0, 0.0], [-8.0, 0.5],
         ),
     )
-    @testset "$(D) in $((lower, upper))" for (D, names, points...) in cases,
+    @testset "$(cut)($(D)) in $((lower, upper))" for cut in
+            (truncated, censored), (D, names, points...) in cases,
             (lower, upper) in ((2.0, nothing), (nothing, 12.0), (2.0, 12.0))
-        build(p) = truncated(
+        build(p) = cut(
             reparameterise(
                 D; NamedTuple{names}(Tuple(p))..., check_args = false
             ); lower, upper
         )
-        for f in (logpdf, pdf, cdf)
+        for f in (logpdf, pdf, cdf, rebuilt)
             target(p) = f(build(p), 5)
             for start in points
                 tape = ReverseDiff.compile(
