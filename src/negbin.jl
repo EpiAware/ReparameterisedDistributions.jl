@@ -262,7 +262,7 @@ end
 # it is for the range that keeps that small.
 function _far_from_poisson(largest, mean, a)
     m, k = primal(mean), primal(a)
-    min_a, max_count = eps(typeof(k)) < 1.0e-10 ? (1.0e-4, 1.0e6) : (0.1, 1.0e3)
+    min_a, max_count = eps(typeof(k)) < 1.0e-10 ? (1.0e-4, 1.0e6) : (0.1, 100.0)
     return k >= min_a && largest <= max_count && 0 < m < 1.0e15
 end
 
@@ -270,7 +270,9 @@ end
 function _gamma_terms(mean, a)
     r, m = inv(a), a * mean
     l = log1p(m)
-    return (; r, start = loggamma(r), zeros = -r * l, each = log(m) - l)
+    # log(m / (1 + m)), in the form that keeps its slope on each side of 1.
+    each = m < 1 ? log(m) - l : -log1p(inv(m))
+    return (; r, start = loggamma(r), zeros = -r * l, each)
 end
 
 function _negbin_logpdf_gamma(y, (; r, start, zeros, each))
