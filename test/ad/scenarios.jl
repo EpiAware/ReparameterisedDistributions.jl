@@ -224,6 +224,28 @@ end
             end
         end
     end
+    # The Poisson limit, where a parameter is at the edge of its range. At
+    # a = 0 the slope in `a` is ((y - mean)^2 - y) / 2.
+    @testset "Poisson limit" begin
+        by_dispersion(x) = reparameterise(
+            ADFixtures.NegativeBinomial; mean = x[1], dispersion = x[2],
+            check_args = false
+        )
+        by_minus_a(x) = by_a((x[1], -x[2]))
+        for (build, start, x, slope) in (
+                (by_a, [8.0, 0.5], [8.0, 0.0], -3.0),
+                (by_minus_a, [8.0, -0.5], [8.0, 0.0], 3.0),
+                (by_dispersion, [8.0, 2.0], [8.0, Inf], 0.0),
+            )
+            f = x -> ADFixtures.logpdf(build(x), 7)
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+            out = ReverseDiff.DiffResults.GradientResult(x)
+            ReverseDiff.gradient!(out, tape, x)
+            @test ReverseDiff.DiffResults.value(out) ≈ f(x)
+            @test ReverseDiff.DiffResults.gradient(out) ≈ [-0.125, slope]
+            @test ForwardDiff.gradient(f, x) ≈ [-0.125, slope]
+        end
+    end
 end
 
 # The same for the GLMs, whose kernels also choose a formula from the parameters.
