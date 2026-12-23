@@ -30,8 +30,9 @@ jobs:
       statuses: write
       pull-requests: write
       issues: write
-    uses: EpiAware/.github/.github/workflows/documentation.yml@2df46e2dfb6b013cce25580237efa7aa5fbb181f
+    uses: EpiAware/.github/.github/workflows/documentation.yml@51fe4831af6b9259b6e05789af1d012d29d0c0d5
     with:
+      split_deploy: true
       timeout_minutes: 90
     secrets:
       DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

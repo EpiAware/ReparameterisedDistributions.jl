@@ -184,7 +184,7 @@ end
     @test logpdf(d, 5.0) == -Inf
     @test pdf(d, 5.0) == 0.0
 
-    # The `_restype` contract: an invalid point comes back as the
+    # An invalid point comes back as the
     # wrapper's own element type, so a Float32 wrapper returns `-Inf32`
     # rather than widening under AD.
     d32 = reparameterise(
@@ -368,8 +368,7 @@ end
     @inferred reparameterise(Weibull; mean = 8.0f0, sd = 3.0f0)
 
     # A Float32 wrapper must convert to a Float32 native distribution, not
-    # silently widen — that would break the `_restype` contract that makes
-    # `-Inf` come back as the tracked type.
+    # silently widen, so that `-Inf` comes back as the tracked type.
     d32 = reparameterise(Weibull; mean = 8.0f0, sd = 3.0f0)
     @test native(d32) isa Weibull{Float32}
 end

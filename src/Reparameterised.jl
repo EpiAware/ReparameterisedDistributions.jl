@@ -101,6 +101,20 @@ function reparameterise(
     return _build(D, Val(keys(nt)), Tuple(nt); check_args = check_args)
 end
 
+function reparameterise(
+        ::Union{
+            Truncated, Distributions.Censored, Distributions.AffineDistribution,
+        }; kwargs...
+    )
+    throw(
+        ArgumentError(
+            "reparameterise the distribution first, and truncate, censor, " *
+                "shift or scale the result, e.g. " *
+                "truncated(reparameterise(Gamma; mean = 8.0, sd = 2.0); " *
+                "upper = 10.0)"
+        )
+    )
+end
 function reparameterise(d::Distribution; kwargs...)
     return reparameterise(Base.typename(typeof(d)).wrapper; kwargs...)
 end
@@ -210,15 +224,20 @@ function _build(
     pvals = promote(map(float, cvals)...)
     d = _reparameterised(D, cnames, pvals)
     if check_args
-        valid_moments(D, Val(cnames), pvals) || throw(
+        _valid(D, Val(cnames), pvals) || throw(
             DomainError(
                 pvals,
                 "invalid $(collect(cnames)) for $(D)"
             )
         )
-        _check_native(to_native(D, Val(cnames), pvals))
+        _check_conversion(D, Val(cnames), pvals)
     end
     return d
+end
+
+# A family whose density does not use the native distribution can skip this.
+function _check_conversion(::Type{D}, names::Val, vals) where {D}
+    return _check_native(to_native(D, names, vals))
 end
 
 # A comment between a docstring and its function detaches the docstring.
@@ -267,6 +286,15 @@ false
 """
 valid_moments(::Type{D}, ::Val{names}, vals) where {D, names} = true
 
+# `valid_moments` on plain numbers. ForwardDiff breaks a tie by the derivative,
+# so for its numbers `x > 0` can hold, and `x >= 0` fail, at exactly zero.
+function _valid(::Type{D}, names::Val, vals) where {D}
+    return valid_moments(D, names, map(primal, vals))::Bool
+end
+function _valid(d::Reparameterised{D, names}) where {D, names}
+    return _valid(D, Val(names), d.vals)
+end
+
 # Force the native conversion through the family's own argument checks once,
 # at construction. `to_native` itself builds with `check_args = false` so it
 # stays branch-free and differentiable on the hot path; this catches a class
@@ -281,8 +309,7 @@ end
 
 The native distribution a wrapper's alternative parameters convert to.
 
-Every density, moment and sampling method on a `Reparameterised` goes through
-this, so it is also the way to reach the native parameters — the ones the
+Most methods on a `Reparameterised` go through this, so it is also the way to reach the native parameters — the ones the
 wrapped family was actually built from — when the moments alone are not
 enough: `params(native(d))` rather than `params(d)`. Throws a `DomainError`
 if `d`'s parameters are invalid — see [`valid_moments`](@ref).
@@ -305,7 +332,7 @@ julia> round.(params(native(d)); digits = 4)
 - [`valid_moments`](@ref): the per-family guard checked first.
 """
 function native(d::Reparameterised{D, names}) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || throw(
+    _valid(d) || throw(
         DomainError(
             d.vals,
             "invalid $(collect(names)) for $(D)"
@@ -356,13 +383,32 @@ julia> (nd isa LogNormal, round.(params(nd); digits = 4))
 - [`valid_moments`](@ref): the guard checked before this runs.
 """
 function to_native(::Type{D}, ::Val{names}, vals) where {D, names}
+    known = map(_listed, _registered(D))
+    # A variance is looked up as its standard deviation.
+    asked = names == (:mean, :sd) ? "mean and sd (or var)" : _listed(names)
     throw(
         ArgumentError(
-            "no reparameterisation of $(D) by $(collect(names)) is " *
-                "registered; the registered parameterisations are listed " *
-                "in the package docs"
+            "no reparameterisation of $(D) by $(asked) is " *
+                "registered; " * (
+                isempty(known) ? "the family has none" :
+                    "the family can be given by " * join(known, ", or by ")
+            )
         )
     )
+end
+
+_listed(names) = join(names, ", ", " and ")
+
+# The names a family is registered by.
+function _registered(::Type{D}) where {D}
+    found = Tuple{Vararg{Symbol}}[]
+    for m in methods(to_native, Tuple{Type{D}, Val, Any})
+        names = first(Base.unwrap_unionall(m.sig).parameters[3].parameters)
+        names isa Tuple && push!(found, names)
+    end
+    # The variance form exists for any family, but needs the one by `sd`.
+    (:mean, :sd) in found || filter!(!=((:mean, :var)), found)
+    return sort!(found)
 end
 
 # --- Distributions.jl interface --------------------------------------------
@@ -378,12 +424,6 @@ Base.maximum(d::Reparameterised) = maximum(native(d))
 
 insupport(d::Reparameterised, x::Real) = insupport(native(d), x)
 
-# The type a density must come back as, so that `-Inf` at an invalid point is a
-# `Dual` under AD rather than a bare `Float64` that would break the tape.
-function _restype(d::Reparameterised, x::Real)
-    return promote_type(eltype(d.vals), typeof(float(x)))
-end
-
 # The methods a sampler calls. At invalid parameters they give `-Inf` or `0` in
 # the promoted type, because raising would stop the sampler and a native
 # distribution built from those parameters could give `NaN` gradients. The
@@ -392,46 +432,53 @@ end
 # The `*_ad_safe` functions from EpiAwareADTools replace the native ones that
 # automatic differentiation cannot handle, such as the `Gamma` cdf.
 #
-# Check `valid_moments` before calling `to_native`, so that `nd` always has a
-# concrete type (see the `to_native` docstring).
-function logpdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logpdf(nd, x)
+# Check `valid_moments` before calling `to_native`, so that the distribution
+# always has a concrete type (see the `to_native` docstring). The two are one
+# step for ReverseDiff (see `_one_step`), so a compiled tape makes the check
+# again at each point it is replayed at.
+function _evaluate(
+        f::F, bad, d::Reparameterised{D, names}, x::Real
+    ) where {F, D, names}
+    return _one_step(d.vals, x) do vals, at
+        if !_valid(D, Val(names), vals)
+            return convert(promote_type(eltype(vals), typeof(float(at))), bad)
+        end
+        return f(to_native(D, Val(names), vals), at)
+    end
 end
 
-function pdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return pdf_ad_safe(nd, x)
+logpdf(d::Reparameterised, x::Real) = _evaluate(logpdf, -Inf, d, x)
+pdf(d::Reparameterised, x::Real) = _evaluate(pdf_ad_safe, 0, d, x)
+cdf(d::Reparameterised, x::Real) = _evaluate(cdf_ad_safe, 0, d, x)
+logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
+ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
+logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
+
+# log P(y < X <= x), from the upper tail when both points are above the mean.
+# The Distributions method always uses the lower one, whose logs are both 0 far
+# up.
+function logdiffcdf(
+        d::Reparameterised{D, names}, x::Real, y::Real
+    ) where {D, names}
+    primal(x) < primal(y) && throw(ArgumentError("requires x >= y."))
+    return _one_step(promote(y, d.vals...), x) do args, high
+        low, vals = first(args), Base.tail(args)
+        T = promote_type(eltype(args), typeof(float(high)))
+        _valid(D, Val(names), vals) || return T(-Inf)
+        # The NegativeBinomial has its own cdfs, which need no conversion.
+        law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
+            to_native(D, Val(names), vals)
+        upper = primal(low) > primal(mean(law))
+        big = upper ? logccdf_ad_safe(law, low) : logcdf_ad_safe(law, high)
+        small = upper ? logccdf_ad_safe(law, high) : logcdf_ad_safe(law, low)
+        # The two are equal when nothing lies between the points.
+        primal(small) < primal(big) || return T(-Inf)
+        # Nothing lies beyond the second point, and -Inf has no slope.
+        primal(small) == -Inf && return convert(T, big)
+        return convert(T, big + log1mexp(small - big))
+    end
 end
 
-function cdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return cdf_ad_safe(nd, x)
-end
-
-function logcdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logcdf_ad_safe(nd, x)
-end
-
-function ccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return ccdf_ad_safe(nd, x)
-end
-
-function logccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logccdf_ad_safe(nd, x)
-end
 quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
 
 mean(d::Reparameterised) = mean(native(d))
@@ -467,10 +514,12 @@ function loglikelihood(
         d::Reparameterised{D, names, N1, T, Univariate},
         x::AbstractArray{<:Real, M}
     ) where {D, names, N1, T, M}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, zero(eltype(x))), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return loglikelihood(nd, x)
+    return _one_step(d.vals) do vals
+        if !_valid(D, Val(names), vals)
+            return convert(promote_type(eltype(vals), float(eltype(x))), -Inf)
+        end
+        return loglikelihood(to_native(D, Val(names), vals), x)
+    end
 end
 
 function Base.show(io::IO, d::Reparameterised{D, names}) where {D, names}
@@ -496,7 +545,7 @@ function Base.show(
     ) where {D, names}
     show(io, d)
     print(io, "\n  native: ")
-    if valid_moments(D, Val(names), d.vals)::Bool
+    if _valid(d)
         show(io, to_native(D, Val(names), d.vals))
     else
         print(io, "invalid parameters")

@@ -30,6 +30,7 @@ julia> (params(d), round(mean(d); digits = 4), round(std(d); digits = 4))
 module ReparameterisedDistributions
 
 using Random: AbstractRNG
+using PrecompileTools: @compile_workload, @setup_workload
 # Docstring-template machinery used by src/docstrings.jl (imports are
 # centralised here per the kit's import-centralisation gate).
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
@@ -48,11 +49,17 @@ using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, ccdf_ad_safe,
 # Functions we extend for the wrapper.
 import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
     logccdf, quantile, mean, var, sampler, mode, modes,
-    skewness, kurtosis, entropy, mgf, cf, loglikelihood
+    skewness, kurtosis, entropy, mgf, cf, loglikelihood, logdiffcdf
 # Types and constructors we use without extending.
-using Distributions: Distributions, Distribution, Beta, Exponential, Gamma,
-    InverseGaussian, LogNormal, NegativeBinomial, SkewNormal,
-    Univariate, VariateForm, ValueSupport, Weibull
+using Distributions: Distributions, Distribution, Bernoulli, Beta, Exponential,
+    Gamma, InverseGaussian, LogNormal, Multivariate, NegativeBinomial, Normal,
+    Poisson, SkewNormal, Truncated, Univariate, VariateForm, ValueSupport,
+    Weibull
+# The multivariate interface `GLMDistribution` implements, as Distributions.jl
+# documents for a new multivariate distribution.
+import Distributions: _logpdf, _rand!
+# The links and stable log-sum terms of the GLM kernels (src/glm.jl).
+using LogExpFunctions: log1mexp, log1pexp, logistic, logit
 
 # Register the standard EpiAware docstring conventions before any docstrings
 # are defined (see src/docstrings.jl).
@@ -74,6 +81,10 @@ include("interface.jl")
 include("Reparameterised.jl")
 include("numeric.jl")
 include("families.jl")
+# The NegativeBinomial density in its own parameters, accurate near a Poisson.
+include("negbin.jl")
+# Generalised linear model likelihoods over an observation vector.
+include("glm.jl")
 # The interface test suite's stub; its implementation is a package extension
 # on Test, so a test suite reaches it with `using Test`.
 include("testing.jl")
@@ -81,5 +92,8 @@ include("testing.jl")
 @static if VERSION >= v"1.11"
     include("public.jl")
 end
+
+# Compile the common calls ahead, so the first ones in a session are quick.
+include("precompile.jl")
 
 end # module ReparameterisedDistributions

@@ -105,3 +105,25 @@ end
     @test mean(chain[:m]) ≈ 8.0 rtol = 0.15
     @test mean(chain[:s]) ≈ 2.0 rtol = 0.3
 end
+
+@testitem "Turing: a GLM scores the data in a model" tags = [:turing] begin
+    using Distributions, Turing, Random
+    using ReparameterisedDistributions: GLMDistribution
+
+    @model function counts(y, X)
+        beta ~ filldist(Normal(), size(X, 2))
+        a ~ Exponential(1.0)
+        y ~ GLMDistribution(
+            NegativeBinomial, X, beta; overdispersion = a, check_args = false
+        )
+    end
+
+    X = [0.5 1.0; -0.5 1.0; 0.0 1.0; 1.0 1.0]
+    y = [3, 2, 4, 5]
+    beta, a = [0.3, 1.0], 0.2
+    glm = GLMDistribution(NegativeBinomial, X, beta; overdispersion = a)
+    prior = sum(logpdf.(Normal(), beta)) + logpdf(Exponential(1.0), a)
+    @test logjoint(counts(y, X), (; beta, a)) ≈ prior + logpdf(glm, y)
+    chain = sample(Xoshiro(3), counts(y, X), NUTS(), 50; progress = false)
+    @test all(isfinite, chain[:a])
+end

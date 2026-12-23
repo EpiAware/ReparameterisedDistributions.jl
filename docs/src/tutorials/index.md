@@ -58,6 +58,7 @@ A compiled ReverseDiff tape recorded at an invalid point can keep giving `-Inf` 
 | `Gamma` | `shape`, `rate` | `scale = 1 / rate`; the shape is native |
 | `NegativeBinomial` | `mean`, `overdispersion` | `var = mean + overdispersion · mean²` |
 | `NegativeBinomial` | `mean`, `dispersion` | `var = mean + mean² / dispersion`, the reciprocal convention |
+| `Exponential` | `mean` | the mean is the native scale |
 | `Exponential` | `rate` | `scale = 1 / rate` |
 | `SkewNormal` | `centre`, `scale`, `mass_below_centre` | `alpha = tan(π · (1/2 − mass_below_centre))` |
 | `Beta` | `mean`, `sd` | `nu = mean·(1−mean)/var − 1`; `alpha = mean·nu`, `beta = (1−mean)·nu` |
@@ -69,6 +70,12 @@ A compiled ReverseDiff tape recorded at an invalid point can keep giving `-Inf` 
 
 `Weibull(mean, sd)` has no exact closed form.
 Its gradient stays exact under automatic differentiation.
+
+`NegativeBinomial` computes its density, distribution function, moments and draws from the mean and overdispersion directly.
+They stay accurate as the overdispersion falls to zero, where the distribution is the Poisson.
+`native` raises an error close to a Poisson, because the native parameters cannot hold the distribution there.
+
+`SkewNormal` cannot be truncated or censored and has no quantile, because Distributions has no distribution function for it.
 
 A family is registered with two methods, documented in [Adding a reparameterisation](@ref adding-a-reparameterisation), with the reference in [Public API](@ref public-api).
 
@@ -91,6 +98,25 @@ mean(rescale(nb, 3.0))
 
 The keyword `parameter` names the one to scale, `:mean` by default.
 It must be one that `d` was built with, or `rescale` raises an `ArgumentError`.
+
+## GLM likelihoods
+
+`GLMDistribution` is the likelihood of a generalised linear model: the distribution of an observation vector given covariates `X`.
+It can sit on the left of `~` in a Turing model.
+
+```@example getting-started
+using ReparameterisedDistributions: GLMDistribution
+
+X = [0.5; -0.5; 0.0; 1.0;;]
+glm = GLMDistribution(
+    NegativeBinomial, X, [0.3]; intercept = 1.0, dispersion = 5.0
+)
+
+logpdf(glm, [3, 2, 4, 5])
+```
+
+Poisson and NegativeBinomial with the log link, Normal with the identity link and Bernoulli with the logit link are fast.
+`Exponential`, `Gamma`, `LogNormal`, `Beta`, `InverseGaussian` and `Weibull` also work, given a `link`.
 
 ## Learning more
 
