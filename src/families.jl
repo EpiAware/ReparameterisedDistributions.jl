@@ -3,6 +3,19 @@
 # at every call site before `to_native` runs, so an invalid point yields
 # `-Inf` rather than an error raised mid-gradient.
 
+# Any family registered by mean and standard deviation, given the variance
+# instead. The check goes through the standard deviation too, and only for a
+# positive variance, so `sqrt` never sees a negative one.
+function to_native(::Type{D}, ::Val{(:mean, :var)}, vals) where {D}
+    mean, var = vals
+    return to_native(D, Val((:mean, :sd)), (mean, sqrt(var)))
+end
+
+function valid_moments(::Type{D}, ::Val{(:mean, :var)}, vals) where {D}
+    mean, var = vals
+    return var > 0 && valid_moments(D, Val((:mean, :sd)), (mean, sqrt(var)))
+end
+
 # LogNormal by the mean and standard deviation of the distribution itself,
 # rather than of its logarithm. Inverting the log-normal moments,
 #   mean = exp(mu + sigma^2 / 2),  var = mean^2 * (exp(sigma^2) - 1)
@@ -25,24 +38,6 @@ function valid_moments(::Type{LogNormal}, ::Val{(:mean, :sd)}, vals)
         isfinite((sd / mean)^2)
 end
 
-# The same, given the variance instead of the standard deviation.
-function to_native(::Type{LogNormal}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(LogNormal, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-# Every `(mean, var)` predicate checks `var > 0` then delegates to the
-# `(mean, sd)` predicate at `sqrt(var)` (short-circuited, so `sqrt` never
-# sees a negative input), rather than restating the condition in variance
-# coordinates, which can disagree with `sqrt(var)^2` in the last bit.
-function valid_moments(::Type{LogNormal}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        LogNormal, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
-end
-
 # Gamma by mean and standard deviation. A Gamma(shape, scale) has
 #   mean = shape * scale,  var = shape * scale^2
 # so scale = var / mean and shape = mean / scale = mean^2 / var.
@@ -62,19 +57,6 @@ function valid_moments(::Type{Gamma}, ::Val{(:mean, :sd)}, vals)
     (isfinite(scale) && scale > 0) || return false
     shape = mean / scale
     return isfinite(shape) && shape > 0
-end
-
-function to_native(::Type{Gamma}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(Gamma, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-function valid_moments(::Type{Gamma}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        Gamma, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
 end
 
 # Gamma by mean and shape: the shape is native, so only the scale is
@@ -166,6 +148,15 @@ function valid_moments(
         isfinite(1 / dispersion)
 end
 
+# Exponential by mean, which is its native scale.
+function to_native(::Type{Exponential}, ::Val{(:mean,)}, vals)
+    return Exponential(only(vals); check_args = false)
+end
+
+function valid_moments(::Type{Exponential}, ::Val{(:mean,)}, vals)
+    return isfinite(only(vals)) && only(vals) > 0
+end
+
 # Exponential by rate: the native `Exponential(θ)` takes the scale, so
 # θ = 1 / rate.
 function to_native(::Type{Exponential}, ::Val{(:rate,)}, vals)
@@ -246,19 +237,6 @@ function valid_moments(::Type{Beta}, ::Val{(:mean, :sd)}, vals)
     return isfinite(nu) && nu > 0
 end
 
-function to_native(::Type{Beta}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(Beta, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-function valid_moments(::Type{Beta}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        Beta, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
-end
-
 # InverseGaussian by mean and standard deviation. The native
 # `InverseGaussian(mu, lambda)` already takes the mean as `mu`, so only the
 # shape needs inverting: mean = mu, var = mu^3 / lambda gives
@@ -276,19 +254,6 @@ function valid_moments(::Type{InverseGaussian}, ::Val{(:mean, :sd)}, vals)
     (mean > 0 && sd > 0) || return false
     lambda = mean^3 / sd^2
     return isfinite(lambda) && lambda > 0
-end
-
-function to_native(::Type{InverseGaussian}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(InverseGaussian, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-function valid_moments(::Type{InverseGaussian}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        InverseGaussian, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
 end
 
 # Weibull by mean and standard deviation. Unlike every family above, this has
@@ -311,35 +276,14 @@ end
 # `digamma` is increasing and `1 + 2u > 1 + u` for `u > 0`: the CV is a
 # strictly decreasing, bijective function of the shape, so any
 # sign-changing bracket finds the unique root safely.
-#
-# For a small `u` the two terms nearly cancel, which loses most digits in
-# Float32, so it uses the series of logΓ(1 + x) there: the terms in `u^n` are
-# (-1)^n ζ(n) (2^n - 2) / n, from n = 2. Float64 has digits to spare and keeps
-# the direct form, because the series there makes an Enzyme bug crash Julia for
-# a reverse-mode Hessian.
-const _WEIBULL_SERIES = ntuple(12) do i
-    n = i + 1
-    (-1)^n * zeta(n) * (2.0^n - 2) / n
-end
-const _WEIBULL_SLOPE_SERIES = ntuple(i -> (i + 1) * _WEIBULL_SERIES[i], 12)
-
-function _use_weibull_series(u)
-    return eps(typeof(primal(u))) > 1.0e-10 && u < 0.02
-end
-
 function _weibull_residual(s, vals)
     mean, sd = vals
     u = exp(-s)
-    log_ratio = _use_weibull_series(u) ?
-        u^2 * evalpoly(u, oftype.(u, _WEIBULL_SERIES)) :
-        loggamma(1 + 2u) - 2 * loggamma(1 + u)
-    return log_ratio - log1p((sd / mean)^2)
+    return loggamma(1 + 2u) - 2 * loggamma(1 + u) - log1p((sd / mean)^2)
 end
 
 function _weibull_deriv(s, vals)
     u = exp(-s)
-    _use_weibull_series(u) &&
-        return -u^2 * evalpoly(u, oftype.(u, _WEIBULL_SLOPE_SERIES))
     return 2u * (digamma(1 + u) - digamma(1 + 2u))
 end
 
@@ -395,17 +339,4 @@ function to_native(::Type{Weibull}, ::Val{(:mean, :sd)}, vals)
     )
     u = exp(-s)
     return Weibull(exp(s), mean * exp(-loggamma(1 + u)); check_args = false)
-end
-
-function to_native(::Type{Weibull}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(Weibull, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-function valid_moments(::Type{Weibull}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        Weibull, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
 end

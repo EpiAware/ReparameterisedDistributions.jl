@@ -7,7 +7,8 @@
 #
 # It is Loader's saddle-point form, as in R's `dnbinom_mu`: a deviance, which is
 # 0 where y = mean, plus small terms. No two large terms cancel, so it is also
-# accurate at large counts and in Float32.
+# accurate at large counts and in Float32. Away from the Poisson the density
+# uses the usual formula, which is faster (see `_far_from_poisson`).
 
 # log1p(u) / u. At a small `u` only the series keeps the derivative's digits.
 function _log1p_ratio(u)
@@ -225,7 +226,9 @@ end
 
 # The density holds where the native parameters do not, so building one does not
 # need them.
-_check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
+const _NegBinNames =
+    Union{Val{(:mean, :overdispersion)}, Val{(:dispersion, :mean)}}
+_check_conversion(::Type{NegativeBinomial}, ::_NegBinNames, vals) = nothing
 
 # `f(args...)`, which the ReverseDiff extension records as one step. A compiled
 # tape replays the branches it was recorded with, so a function that chooses its
@@ -256,16 +259,50 @@ function _negbin_logpdf(y, mean, a, start, ::Type{T}) where {T}
     )
 end
 
+# Away from the Poisson the usual formula, in loggamma, is accurate and faster.
+# Its terms grow with 1 / a and with the count, and their rounding with them, so
+# it is for the range that keeps that small.
+function _far_from_poisson(largest, mean, a)
+    m, k = primal(mean), primal(a)
+    min_a, max_count = eps(typeof(k)) < 1.0e-10 ? (1.0e-4, 1.0e6) : (0.1, 100.0)
+    return k >= min_a && largest <= max_count && 0 < m < 1.0e15
+end
+
+# What the counts share.
+function _gamma_terms(mean, a)
+    r, m = inv(a), a * mean
+    l = log1p(m)
+    # log(m / (1 + m)), in the form that keeps its slope on each side of 1.
+    each = m < 1 ? log(m) - l : -log1p(inv(m))
+    return (; r, start = loggamma(r), zeros = -r * l, each)
+end
+
+function _negbin_logpdf_gamma(y, (; r, start, zeros, each))
+    iszero(y) && return zeros
+    return loggamma(y + r) - start - loggamma(oftype(primal(r), y + 1)) +
+        zeros + y * each
+end
+
 # The log-density of one count and of several, with every check on the
 # parameters inside, so that both work as one step.
 function _negbin_loglik(y::Real, mean, a)
     T = _negbin_type(mean, a, typeof(y))
     (_valid_negbin(mean, a) && _is_count(y)) || return convert(T, -Inf)
+    if _far_from_poisson(y, mean, a)
+        return convert(T, _negbin_logpdf_gamma(y, _gamma_terms(mean, a)))
+    end
     return _negbin_logpdf(y, mean, a, _stirling_error(a), T)
 end
 function _negbin_loglik(y::AbstractArray, mean, a)
     T = _negbin_type(mean, a, eltype(y))
     (_valid_negbin(mean, a) && all(_is_count, y)) || return convert(T, -Inf)
+    if _far_from_poisson(maximum(y; init = 0), mean, a)
+        terms = _gamma_terms(mean, a)
+        return sum(
+            yi -> convert(T, _negbin_logpdf_gamma(yi, terms)), y;
+            init = zero(T)
+        )
+    end
     start = _stirling_error(a)
     return sum(yi -> _negbin_logpdf(yi, mean, a, start, T), y; init = zero(T))
 end

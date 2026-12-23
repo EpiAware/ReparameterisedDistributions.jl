@@ -6,15 +6,19 @@
 # The core asks only for the root's VALUE: the implicit-function-theorem
 # correction in `src/numeric.jl` supplies the derivative afterwards as plain
 # arithmetic, so this method does not need to (and does not) propagate AD
-# types itself — whatever `lo`/`hi`'s number type is, `find_zero` runs in it
+# types itself — whatever `lo`/`hi`'s number type is, the solve runs in it
 # and hands the primal root straight back.
+#
+# It calls `solve(ZeroProblem(...), A42())` rather than the keyword-taking
+# `find_zero`: on Julia 1.14 the keyword path heap-allocates the closure, the
+# bracket and the problem, while this form allocates nothing.
 module ReparameterisedDistributionsRootsExt
 
 import ReparameterisedDistributions: _solve_moment_equation
-using Roots: A42, find_zero
+using Roots: A42, ZeroProblem, solve
 
 function _solve_moment_equation(f::F, lo::Real, hi::Real) where {F}
-    return find_zero(f, (lo, hi), A42())
+    return solve(ZeroProblem(f, (lo, hi)), A42())
 end
 
 end

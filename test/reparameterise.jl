@@ -107,7 +107,9 @@ end
 @testitem "reparameterise: rejects an unregistered parameterisation" begin
     using Distributions
 
-    @test_throws ArgumentError reparameterise(LogNormal; shape = 2.0, rate = 1.0)
+    @test_throws ArgumentError reparameterise(
+        LogNormal; shape = 2.0, rate = 1.0
+    )
     @test_throws ArgumentError reparameterise(LogNormal)
 end
 
@@ -136,7 +138,9 @@ end
                 LogNormal; mean = 8.0, sd = -1.0,
                 check_args = false
             ),
-            reparameterise(LogNormal; mean = -8.0, sd = 2.0, check_args = false),
+            reparameterise(
+                LogNormal; mean = -8.0, sd = 2.0, check_args = false
+            ),
             reparameterise(Gamma; mean = 8.0, sd = -1.0, check_args = false),
             reparameterise(Gamma; mean = 8.0, shape = -1.0, check_args = false),
             reparameterise(
@@ -170,10 +174,8 @@ end
     using Distributions
     using ReparameterisedDistributions: valid_moments
 
-    # #93: `mean` and `sd` both positive passes the old
-    # `mean > 0 && sd > 0` check, but `scale = sd^2 / mean` overflows and
-    # `shape = mean / scale` comes back `0.0`. `valid_moments` now rejects
-    # this point directly.
+    # Both are positive, but `scale = sd^2 / mean` overflows and
+    # `shape = mean / scale` is 0, so `valid_moments` rejects the point.
     overflowed = reparameterise(
         Gamma; mean = 1.0e150, sd = 1.0e200,
         check_args = false
@@ -209,11 +211,8 @@ end
 @testitem "loglikelihood: an invalid wrapper is guarded, not silently wrong" begin
     using Distributions
 
-    # #80: the batched `loglikelihood` used to call `loglikelihood(native(d),
-    # x)` with no guard at all, so an invalid `check_args = false` wrapper
-    # gave `-Inf` from scalar `logpdf` but a finite, wrong answer from the
-    # batched path. `loglikelihood` now checks `valid_moments` itself, the
-    # same way `logpdf` and `pdf` do, rather than delegating to `native`.
+    # A negative sd gives the same native distribution as a positive one, so
+    # without its own check `loglikelihood` would be finite and wrong.
     bad = reparameterise(LogNormal; mean = 8.0, sd = -1.0, check_args = false)
     obs = [7.5, 8.0, 9.0]
 
@@ -319,14 +318,8 @@ end
 @testitem "reparameterise: construction is fully inferred" begin
     using Distributions, Test
 
-    # #45: `_build` used to take `names` as a bare tuple and call `Val(names)`
-    # on it internally, which cannot be inferred concretely from a runtime
-    # argument — `reparameterise`'s own return type came back with free
-    # `names`/`N`/`T` type parameters for any call the compiler did not fully
-    # constant-fold. `names` now arrives as a `Val` at the API boundary
-    # instead, so the whole `Reparameterised{...}` type is inferred, which
-    # matters most exactly where constant folding cannot be relied on: inside
-    # an AD tape.
+    # The names are type parameters of the result, so they must be inferred even
+    # where the compiler cannot fold constants, as inside an AD tape.
     @noinline build(m::Float64, s::Float64) = reparameterise(
         LogNormal; mean = m, sd = s
     )
@@ -372,14 +365,18 @@ end
     for θ in ([-1.0, 2.0], [Inf, 2.0])
         g_cdf = ForwardDiff.gradient(
             p -> cdf(
-                reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                reparameterise(
+                    LogNormal; mean = p[1], sd = p[2], check_args = false
+                ),
                 5.0
             ),
             θ
         )
         g_logcdf = ForwardDiff.gradient(
             p -> logcdf(
-                reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                reparameterise(
+                    LogNormal; mean = p[1], sd = p[2], check_args = false
+                ),
                 5.0
             ),
             θ
@@ -387,7 +384,9 @@ end
         g_cens = ForwardDiff.gradient(
             p -> logpdf(
                 censored(
-                    reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                    reparameterise(
+                        LogNormal; mean = p[1], sd = p[2], check_args = false
+                    ),
                     5.0, Inf
                 ),
                 5.0
@@ -404,7 +403,10 @@ end
     using Distributions, ForwardDiff
 
     g_gamma = ForwardDiff.gradient(
-        p -> cdf(reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false), 5.0),
+        p -> cdf(
+            reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false),
+            5.0
+        ),
         [8.0, 3.0]
     )
     @test all(isfinite, g_gamma)
@@ -414,7 +416,9 @@ end
         p -> sum(
             x -> logpdf(
                 censored(
-                    reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false),
+                    reparameterise(
+                        Gamma; mean = p[1], sd = p[2], check_args = false
+                    ),
                     5.0, 11.0
                 ),
                 x
@@ -427,7 +431,10 @@ end
     @test all(!=(0), g_cens)
 
     g_beta = ForwardDiff.gradient(
-        p -> logccdf(reparameterise(Beta; mean = p[1], sd = p[2], check_args = false), 0.35),
+        p -> logccdf(
+            reparameterise(Beta; mean = p[1], sd = p[2], check_args = false),
+            0.35
+        ),
         [0.3, 0.1]
     )
     @test all(isfinite, g_beta)
@@ -447,9 +454,14 @@ end
     @test d_plain == reparameterise(Gamma; mean = 8.0, sd = 3.0)
     @test params(d_plain) === (8.0, 3.0)
 
-    nested_mean = ForwardDiff.Dual(ForwardDiff.Dual(8.0, 1.0), ForwardDiff.Dual(0.0, 0.0))
-    nested_sd = ForwardDiff.Dual(ForwardDiff.Dual(3.0, 0.0), ForwardDiff.Dual(1.0, 0.0))
-    @test primal_dist(reparameterise(Gamma; mean = nested_mean, sd = nested_sd)) === d_plain
+    nested_mean = ForwardDiff.Dual(
+        ForwardDiff.Dual(8.0, 1.0), ForwardDiff.Dual(0.0, 0.0)
+    )
+    nested_sd = ForwardDiff.Dual(
+        ForwardDiff.Dual(3.0, 0.0), ForwardDiff.Dual(1.0, 0.0)
+    )
+    d_nested = reparameterise(Gamma; mean = nested_mean, sd = nested_sd)
+    @test primal_dist(d_nested) === d_plain
 
     d_f32 = reparameterise(LogNormal; mean = 8.0f0, sd = 2.0f0)
     @test primal_dist(d_f32) === d_f32

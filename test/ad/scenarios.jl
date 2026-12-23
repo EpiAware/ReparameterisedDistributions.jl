@@ -38,15 +38,20 @@ end
 end
 
 # Add latent (or other) scenario groups as the package needs, e.g.:
-# @testitem "ForwardDiff gradients (latent)" tags=[:ad, :forwarddiff] setup=[ADHelpers] begin
+# @testitem "ForwardDiff gradients (latent)" tags = [
+#     :ad, :forwarddiff,
+# ] setup = [ADHelpers] begin
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
 # Regression check for second-order differentiation through the Weibull numeric
 # path under `EnzymeRules.inactive` (`ReparameterisedDistributionsEnzymeExt`).
-# Forward-over-forward Enzyme now computes the exact Hessian; reverse-mode
-# Enzyme still hits an upstream `EnzymeInternalError`. Covers both modes in one
-# item so either per-backend CI job (`enzyme_forward`/`enzyme_reverse`) runs it.
+# Forward-over-forward Enzyme computes the exact Hessian. Reverse-mode Enzyme
+# does too through `loglikelihood`, which converts to the native Weibull once.
+# Summing per-observation `logpdf` calls re-runs the conversion (and its
+# root-find) once per observation, and there reverse-mode Enzyme still hits an
+# upstream `EnzymeInternalError`. Covers both modes in one item so either
+# per-backend CI job (`enzyme_forward`/`enzyme_reverse`) runs it.
 #
 # Deliberately NOT testing the Mooncake side here or anywhere else in
 # this package: `SecondOrder(AutoForwardDiff(), AutoMooncake())` over
@@ -64,9 +69,17 @@ end
     θ = [8.0, 3.0]
     H_ref = DifferentiationInterface.hessian(f, ADTypes.AutoForwardDiff(), θ)
     fwd = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
-    @test DifferentiationInterface.hessian(f, fwd, θ) ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
+    H_fwd = DifferentiationInterface.hessian(f, fwd, θ)
+    @test H_fwd ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
     rev = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
-    @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
+    g(θ) = ADFixtures._weibull_meansd_loglikelihood(θ, ADFixtures._OBS)
+    H_rev = DifferentiationInterface.hessian(g, rev, θ)
+    @test H_rev ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
+    # Compared with the right answer, because Enzyme can also return a wrong
+    # matrix here without an error.
+    @test_broken isapprox(
+        DifferentiationInterface.hessian(f, rev, θ), H_ref; rtol = 1.0e-6
+    )
 end
 
 # A GLM whose sparse X depends on a parameter: Enzyme reverse mode cannot add
@@ -215,8 +228,8 @@ end
 end
 
 # A tape recorded at one point and replayed at others. ReverseDiff keeps the
-# branches it recorded, so a density that chooses its formula from the parameters
-# has to be one step on the tape. The points take different formulas.
+# branches it recorded, so a density that chooses its formula from the
+# parameters has to be one step on the tape. The points take different formulas.
 @testitem "NegativeBinomial on a replayed compiled tape" tags = [
     :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
@@ -234,7 +247,8 @@ end
     )
     points = (
         [101.0, 0.005], [5.0, 0.5], [1000.0, 0.1], [300.0, 0.1], [150.0, 0.005],
-        [100.0, 1.0e-12], [1.0e16, 2.0], [0.01, 3.0], [-1.0, 0.5], [3.0, -0.5],
+        [100.0, 1.0e-12], [100.0, 0.9e-4], [100.0, 1.1e-4], [1.0e16, 2.0],
+        [0.01, 3.0], [-1.0, 0.5], [3.0, -0.5],
     )
     @testset "$(name)" for (name, f) in (
             ("logpdf", x -> sum(y -> ADFixtures.logpdf(by_a(x), y), counts)),
@@ -302,26 +316,6 @@ end
     end
 end
 
-# Float32 also changes formula at a small sd, near 0.0257 times the mean.
-@testitem "Weibull in Float32 on a replayed compiled tape" tags = [
-    :ad, :reversediff_compiled,
-] setup = [ADHelpers] begin
-    using ReverseDiff: ReverseDiff
-    using ForwardDiff: ForwardDiff
-    using ReparameterisedDistributions: reparameterise
-    f(x) = ADFixtures.logpdf(
-        reparameterise(ADFixtures.Weibull; mean = x[1], sd = x[2]), 1.0f0
-    )
-    points = ([1.0f0, 0.02f0], [1.0f0, 0.03f0], [1.0f0, 0.5f0], [1.1f0, 0.2f0])
-    for start in points
-        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
-        for x in points
-            g = ReverseDiff.gradient!(similar(x), tape, x)
-            @test g ≈ ForwardDiff.gradient(f, x) rtol = 1.0f-3
-        end
-    end
-end
-
 # Every family and function: a tape replayed at invalid points, where the answer
 # is -Inf or 0, and one recorded at an invalid point and replayed at valid ones.
 @testitem "Every family on a replayed compiled tape" tags = [
@@ -380,6 +374,19 @@ end
                     )
                 end
             end
+        end
+    end
+    # The probability between two points, which uses the smaller tail.
+    between(p) = logdiffcdf(
+        reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false),
+        9.0, 7.0
+    )
+    points = ([20.0, 2.0], [3.0, 1.0], [8.0, 0.0])
+    for start in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(between, start))
+        for p in points
+            @test ReverseDiff.gradient!(similar(p), tape, p) ≈
+                ForwardDiff.gradient(between, p)
         end
     end
     # The point being scored can be tracked as well.

@@ -56,8 +56,8 @@ function test_reparameterisation(
         @test v === true
 
         # The conversion is inferred to a concrete distribution of the
-        # family, and never admits `nothing`. This is the invariant #86
-        # rests on: a call site that bound a `Union{Nothing, D}`-typed
+        # family, and never admits `nothing`. This invariant matters:
+        # a call site that bound a `Union{Nothing, D}`-typed
         # conversion result gave a silently wrong reverse-mode gradient.
         # `@inferred` on the density cannot see it — union-splitting
         # narrows the outer return type back to a concrete `Float64` on
