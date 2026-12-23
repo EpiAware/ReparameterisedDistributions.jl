@@ -5,6 +5,7 @@
 ## Scope
 
 It adds a reverse rule for each `GLMDistribution` that has a fast log-density: Poisson and NegativeBinomial with the log link, Normal with the identity link and Bernoulli with the logit link.
+It does the same for the log-density of one `NegativeBinomial` count.
 Each rule gets the log-density and its derivatives in one pass.
 Mooncake uses these rules through its own extension.
 

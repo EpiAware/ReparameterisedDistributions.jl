@@ -1,4 +1,5 @@
-# Reverse rules for the fused GLM kernels (src/glm.jl). Each kernel has a
+# Reverse rules for the fused GLM kernels (src/glm.jl) and the NegativeBinomial
+# log density of one count (src/negbin.jl). Each kernel has a
 # `_grad` companion that returns the log-density and its derivatives in one
 # pass, so a reverse pass reads the derivatives off it rather than
 # differentiating `loggamma` and `digamma`. The observations of a count or
@@ -8,8 +9,8 @@ module ReparameterisedDistributionsChainRulesCoreExt
 
 using ChainRulesCore: ChainRulesCore, NoTangent, unthunk
 using ReparameterisedDistributions: _poisson_log, _poisson_log_grad,
-    _negbin_log, _negbin_log_grad, _normal_id, _normal_id_grad,
-    _bernoulli_logit, _bernoulli_logit_grad
+    _negbin_log, _negbin_log_grad, _negbin_loglik, _negbin_loglik_grad,
+    _normal_id, _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad
 
 function ChainRulesCore.rrule(
         ::typeof(_poisson_log), y::AbstractVector{<:Real},
@@ -28,6 +29,17 @@ function ChainRulesCore.rrule(
     function pullback(dl)
         d = unthunk(dl)
         return NoTangent(), NoTangent(), d .* g, d * g_a
+    end
+    return val, pullback
+end
+
+function ChainRulesCore.rrule(
+        ::typeof(_negbin_loglik), y::Real, mean::Real, a::Real
+    )
+    val, g, g_a = _negbin_loglik_grad(y, mean, a)
+    function pullback(dl)
+        d = unthunk(dl)
+        return NoTangent(), NoTangent(), d * g, d * g_a
     end
     return val, pullback
 end

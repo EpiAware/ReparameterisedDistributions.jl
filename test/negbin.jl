@@ -64,6 +64,24 @@ end
     end
 end
 
+@testitem "NegativeBinomial derivatives of one count match ForwardDiff" setup = [
+    NegBinExact,
+] begin
+    using ReparameterisedDistributions: _negbin_loglik, _negbin_loglik_grad
+    as = [0.0; 10.0 .^ (-20:4); prevfloat(1.0e-4)]
+    for y in counts, m in (0.0, means..., 1.0e16, 1.0e200), a in as
+        f(p) = _negbin_loglik(y, p[1], p[2])
+        ref = ForwardDiff.gradient(f, [m, a])
+        value, by_mean, by_a = _negbin_loglik_grad(y, m, a)
+        @test value == f([m, a])
+        @test by_mean ≈ ref[1] rtol = 1.0e-6 atol = 1.0e-6
+        @test by_a ≈ ref[2] rtol = 1.0e-6 atol = 1.0e-6
+    end
+    @test _negbin_loglik_grad(3, -1.0, 0.5) == (-Inf, 0.0, 0.0)
+    @test _negbin_loglik_grad(2.5, 1.0, 0.5) == (-Inf, 0.0, 0.0)
+    @test _negbin_loglik_grad(3, 2.0f0, 0.5f0) isa NTuple{3, Float32}
+end
+
 @testitem "NegativeBinomial does not jump where its formula changes" setup = [
     NegBinExact,
 ] begin
@@ -80,6 +98,21 @@ end
     d = by_a(1.0e6, 0.01)
     ratio(y) = logpdf(d, y + 1) - logpdf(d, y)
     @test ratio(1_000_000) ≈ ratio(999_999) atol = 1.0e-7
+end
+
+@testitem "NegativeBinomial takes a count promoted to a dual number" setup = [
+    NegBinExact,
+] begin
+    # As the bound of a truncation is, along with the parameters, on a
+    # ReverseDiff tape.
+    count = ForwardDiff.Dual(3.0, 0.0)
+    dual(x) = ForwardDiff.Dual(x, 1.0)
+    for a in (0.0, 1.0e-6, 0.5), f in (logpdf, pdf, cdf, logccdf)
+        tracked, plain = by_a(dual(10.0), dual(a)), by_a(10.0, a)
+        @test ForwardDiff.value(f(tracked, count)) ≈ f(plain, 3)
+        @test ForwardDiff.value(loglikelihood(tracked, [count, count])) ≈
+            2 * logpdf(plain, 3)
+    end
 end
 
 @testitem "NegativeBinomial in Float32 at a large count" setup = [
@@ -364,6 +397,9 @@ end
     for (m, a, y) in (
             (100.0, 0.01, 90), (1000.0, 0.5, 100), (1000.0, 0.5, 101),
             (500.0, 10.0, 150), (1000.0, 0.02, 1000), (1000.0, 0.02, 999),
+            # 4 sds above the mean, and a count on either side of 100.
+            (10.0, 0.15, 30), (10.0, 1.4625, 60), (80.0, 0.1, 100),
+            (80.0, 0.1, 101),
         )
         slope(m, a) = ForwardDiff.gradient(p -> cdf(by_a(p...), y), [m, a])
         for (dm, da) in ((1.0e-9, 0.0), (0.0, 1.0e-9))
