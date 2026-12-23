@@ -382,11 +382,9 @@ end
         )
     ) > m
 
-    # The limit itself is not a NegativeBinomial: r = 1 / a diverges.
-    @test_throws DomainError reparameterise(
-        NegativeBinomial; mean = m,
-        overdispersion = 0.0
-    )
+    # The limit itself is the Poisson.
+    limit = reparameterise(NegativeBinomial; mean = m, overdispersion = 0.0)
+    @test logpdf(limit, 7) ≈ logpdf(Poisson(m), 7)
 end
 
 @testitem "the closed forms validate their moments" begin
