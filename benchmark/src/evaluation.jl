@@ -1,11 +1,8 @@
-# Construction, `logpdf` and `rand` for each registered parameterisation.
-# Construction checks the moments; `logpdf` and `rand` also convert them to the
-# native family.
+# Add a new parameterisation to `cases` when it is registered.
 
 SUITE["Evaluation"] = BenchmarkGroup()
 
-# The family travels as a `Val`, so the timing leaves out the dynamic dispatch
-# that interpolating a type into `@benchmarkable` would add.
+# A `Val` keeps the family out of dynamic dispatch, which would be timed too.
 _construct(::Val{D}, moments) where {D} = reparameterise(D; moments...)
 
 let
@@ -38,22 +35,20 @@ let
 
     for (family, moments, xs) in cases
         name = "$(nameof(family))($(join(keys(moments), ", ")))"
-        # The benchmark history also runs this suite on older releases, which
-        # may not have every parameterisation.
-        d = try
+        d = allow_missing(name, nothing) do
             d = reparameterise(family; moments...)
             logpdf(d, first(xs))
             d
-        catch err
-            @warn "Skipping $name" err
-            continue
         end
+        d === nothing && continue
         SUITE["Evaluation"][name] = BenchmarkGroup()
         group = SUITE["Evaluation"][name]
         group["construction"] = @benchmarkable _construct(
             $(Val(family)), $moments
         )
-        group["logpdf"] = @benchmarkable logpdf.($d, $xs)
-        group["rand"] = @benchmarkable rand($d, 100)
+        group["logpdf"] = @benchmarkable sum(
+            x -> logpdf($d, x), $xs
+        )
+        group["rand"] = @benchmarkable rand($d, $(length(xs)))
     end
 end
