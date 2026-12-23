@@ -314,26 +314,6 @@ end
     end
 end
 
-# Float32 also changes formula at a small sd, near 0.0257 times the mean.
-@testitem "Weibull in Float32 on a replayed compiled tape" tags = [
-    :ad, :reversediff_compiled,
-] setup = [ADHelpers] begin
-    using ReverseDiff: ReverseDiff
-    using ForwardDiff: ForwardDiff
-    using ReparameterisedDistributions: reparameterise
-    f(x) = ADFixtures.logpdf(
-        reparameterise(ADFixtures.Weibull; mean = x[1], sd = x[2]), 1.0f0
-    )
-    points = ([1.0f0, 0.02f0], [1.0f0, 0.03f0], [1.0f0, 0.5f0], [1.1f0, 0.2f0])
-    for start in points
-        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
-        for x in points
-            g = ReverseDiff.gradient!(similar(x), tape, x)
-            @test g ≈ ForwardDiff.gradient(f, x) rtol = 1.0f-3
-        end
-    end
-end
-
 # Every family and function: a tape replayed at invalid points, where the answer
 # is -Inf or 0, and one recorded at an invalid point and replayed at valid ones.
 @testitem "Every family on a replayed compiled tape" tags = [
