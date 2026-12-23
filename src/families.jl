@@ -16,6 +16,11 @@ function valid_moments(::Type{D}, ::Val{(:mean, :var)}, vals) where {D}
     return var > 0 && valid_moments(D, Val((:mean, :sd)), (mean, sqrt(var)))
 end
 
+function parameter_support(::Type{D}, ::Val{(:mean, :var)}) where {D}
+    mean, _ = parameter_support(D, Val((:mean, :sd)))
+    return mean, (0.0, Inf)
+end
+
 # LogNormal by the mean and standard deviation of the distribution itself,
 # rather than of its logarithm. Inverting the log-normal moments,
 #   mean = exp(mu + sigma^2 / 2),  var = mean^2 * (exp(sigma^2) - 1)
@@ -221,9 +226,6 @@ end
 # A Beta mean is a probability. Its spread is bounded by the mean too, which
 # `valid_moments` checks; as a box it is only positive.
 function parameter_support(::Type{Beta}, ::Val{(:mean, :sd)})
-    return ((0.0, 1.0), (0.0, Inf))
-end
-function parameter_support(::Type{Beta}, ::Val{(:mean, :var)})
     return ((0.0, 1.0), (0.0, Inf))
 end
 

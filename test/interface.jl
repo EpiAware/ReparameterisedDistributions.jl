@@ -1,6 +1,7 @@
 @testitem "parameter_support gives each parameter's interval" begin
     using ReparameterisedDistributions, Distributions
-    using ReparameterisedDistributions: parameter_support
+    using ReparameterisedDistributions: ReparameterisedDistributions as RD,
+        parameter_support
 
     @test parameter_support(Gamma, Val((:mean, :sd))) ==
         ((0.0, Inf), (0.0, Inf))
@@ -11,6 +12,15 @@
     @test parameter_support(
         SkewNormal, Val((:centre, :mass_below_centre, :scale))
     ) == ((-Inf, Inf), (0.0, 1.0), (0.0, Inf))
+
+    @test parameter_support(Exponential, Val((:mean,))) == ((0.0, Inf),)
+
+    # A family whose mean can be negative, given the variance instead.
+    struct Level <: ContinuousUnivariateDistribution end
+    RD.parameter_support(::Type{Level}, ::Val{(:mean, :sd)}) =
+        ((-Inf, Inf), (0.0, Inf))
+    @test parameter_support(Level, Val((:mean, :var))) ==
+        ((-Inf, Inf), (0.0, Inf))
 
     d = reparameterise(NegativeBinomial; mean = 5.0, dispersion = 2.0)
     @test parameter_support(d) == ((0.0, Inf), (0.0, Inf))
