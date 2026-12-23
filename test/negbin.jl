@@ -64,6 +64,24 @@ end
     end
 end
 
+@testitem "NegativeBinomial derivatives of one count match ForwardDiff" setup = [
+    NegBinExact,
+] begin
+    using ReparameterisedDistributions: _negbin_loglik, _negbin_loglik_grad
+    as = [0.0; 10.0 .^ (-20:4); prevfloat(1.0e-4)]
+    for y in counts, m in (0.0, means..., 1.0e16, 1.0e200), a in as
+        f(p) = _negbin_loglik(y, p[1], p[2])
+        ref = ForwardDiff.gradient(f, [m, a])
+        value, by_mean, by_a = _negbin_loglik_grad(y, m, a)
+        @test value == f([m, a])
+        @test by_mean ≈ ref[1] rtol = 1.0e-6 atol = 1.0e-6
+        @test by_a ≈ ref[2] rtol = 1.0e-6 atol = 1.0e-6
+    end
+    @test _negbin_loglik_grad(3, -1.0, 0.5) == (-Inf, 0.0, 0.0)
+    @test _negbin_loglik_grad(2.5, 1.0, 0.5) == (-Inf, 0.0, 0.0)
+    @test _negbin_loglik_grad(3, 2.0f0, 0.5f0) isa NTuple{3, Float32}
+end
+
 @testitem "NegativeBinomial does not jump where its formula changes" setup = [
     NegBinExact,
 ] begin

@@ -11,8 +11,8 @@ module ReparameterisedDistributionsEnzymeExt
 
 using ReparameterisedDistributions: _solve_moment_equation, _Data,
     _linear_predictor, _poisson_log, _poisson_log_grad, _negbin_log,
-    _negbin_log_grad, _normal_id, _normal_id_grad, _bernoulli_logit,
-    _bernoulli_logit_grad
+    _negbin_log_grad, _negbin_loglik, _negbin_loglik_grad, _normal_id,
+    _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad
 using Enzyme: Enzyme, Active, Annotation, BatchDuplicated, Const, Duplicated
 using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, FwdConfigWidth,
     RevConfigWidth, needs_primal, needs_shadow
@@ -120,7 +120,8 @@ function EnzymeRules.reverse(
     return (nothing, nothing, d_intercept, nothing)
 end
 
-# Reverse rules for the fused GLM kernels (src/glm.jl). The augmented primal
+# Reverse rules for the fused GLM kernels (src/glm.jl) and the NegativeBinomial
+# log density of one count (src/negbin.jl). The augmented primal
 # runs each kernel's `_grad` companion and keeps the derivatives on the tape;
 # the reverse pass scales them by the incoming adjoint. A `Const` argument
 # gets no derivative, and forward mode differentiates the kernel itself.
@@ -178,6 +179,23 @@ function EnzymeRules.reverse(
     d = _adjoint(dret)
     _accumulate!(eta, d, g)
     return (nothing, nothing, _scalar(a, d, g_a))
+end
+
+function EnzymeRules.augmented_primal(
+        config::RevConfigWidth{1}, ::Const{typeof(_negbin_loglik)}, ::Type,
+        y::Annotation{<:Real}, mean::Annotation, a::Annotation
+    )
+    val, g, g_a = _negbin_loglik_grad(y.val, mean.val, a.val)
+    return AugmentedReturn(_primal(config, val), nothing, (g, g_a))
+end
+
+function EnzymeRules.reverse(
+        ::RevConfigWidth{1}, ::Const{typeof(_negbin_loglik)}, dret, tape,
+        y::Annotation{<:Real}, mean::Annotation, a::Annotation
+    )
+    g, g_a = tape
+    d = _adjoint(dret)
+    return (_scalar(y, d, zero(g)), _scalar(mean, d, g), _scalar(a, d, g_a))
 end
 
 function EnzymeRules.augmented_primal(

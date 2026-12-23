@@ -200,6 +200,18 @@ module ADFixtures
         return sum(k -> logpdf(d, k), counts)
     end
 
+    # Each count with its own mean and one overdispersion, as a model of a time
+    # series has them.
+    function _nbinom_own_means(θ, counts)
+        return sum(eachindex(counts)) do i
+            d = reparameterise(
+                NegativeBinomial; mean = θ[i], overdispersion = θ[end],
+                check_args = false
+            )
+            logpdf(d, counts[i])
+        end
+    end
+
     # Each tail, on both sides of the mean, and its log.
     function _nbinom_tails(θ, counts)
         d = reparameterise(
@@ -356,6 +368,11 @@ module ADFixtures
             (
                 "NegativeBinomial(dispersion, mean) loglik",
                 _nbinom_dispersion_loglik, [2.0, 10.0], counts,
+            ),
+            (
+                "NegativeBinomial(mean, overdispersion) own means",
+                _nbinom_own_means, [collect(1.0:19.0); 0.1],
+                (Constant([0:9; 8:2:24]),),
             ),
             # Close to a Poisson, where the native parameters lose the gradient.
             (
