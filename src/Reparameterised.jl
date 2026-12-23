@@ -538,6 +538,100 @@ cf(d::Reparameterised, t::Real) = cf(native(d), t)
 sampler(d::Reparameterised) = sampler(native(d))
 Base.rand(rng::AbstractRNG, d::Reparameterised) = rand(rng, native(d))
 
+# `truncated` divides by the probability of the interval, which is 0 at invalid
+# parameters and turns the `-Inf` there into `NaN`. Giving the interval all the
+# probability instead keeps the density at 0 and its gradient finite. Drawing
+# from it still raises, through `native`.
+const _UnivariateWrapper =
+    Reparameterised{<:Any, <:Any, <:Any, <:Any, Univariate}
+
+function truncated(d::_UnivariateWrapper, l::T, u::T) where {T <: Real}
+    return _truncated(d, l, u)
+end
+truncated(d::_UnivariateWrapper, l::Real, ::Nothing) = _truncated(d, l, nothing)
+truncated(d::_UnivariateWrapper, ::Nothing, u::Real) = _truncated(d, nothing, u)
+
+function _truncated(d::Reparameterised{D, names}, l, u) where {D, names}
+    l === nothing || u === nothing || l <= u ||
+        error("the lower bound must be less or equal than the upper bound")
+    lower, upper = Val(l !== nothing), Val(u !== nothing)
+    args = promote(_given(l)..., _given(u)..., d.vals...)
+    terms = _steps(Val(5), args) do args
+        _truncation(D, Val(names), lower, upper, args)
+    end
+    bound(x) = x === nothing ? nothing : convert(eltype(terms), x)
+    return Truncated(d, bound(l), bound(u), terms...)
+end
+
+_given(::Nothing) = ()
+_given(x) = (x,)
+_split(::Val{true}, args) = first(args), Base.tail(args)
+_split(::Val{false}, args) = nothing, args
+
+# The terms `Truncated` keeps about its interval, from the bounds that are given
+# and then the parameters: the log-cdf and cdf at the lower bound, the cdf at
+# the upper one, and the probability between them and its log.
+function _truncation(
+        ::Type{D}, ::Val{names}, lower, upper, args
+    ) where {D, names}
+    l, rest = _split(lower, args)
+    u, vals = _split(upper, rest)
+    # At invalid parameters nothing is cut off (see above).
+    T = eltype(args)
+    _valid(D, Val(names), vals) || return _interval(T(-Inf), zero(T), zero(T))
+    # The NegativeBinomial has its own cdfs, which need no conversion.
+    law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
+        to_native(D, Val(names), vals)
+    # Nor does a bound at or past the edge of the support cut anything off. It
+    # is dropped because the log of a probability of 0 has no finite derivative.
+    cuts_low = l !== nothing && primal(l) > primal(minimum(law))
+    cuts_high = u !== nothing && primal(u) < primal(maximum(law))
+    below = cuts_low ? T(_log_below(law, l)) : T(-Inf)
+    upto = cuts_high ? T(logcdf_ad_safe(law, u)) : zero(T)
+    between = cuts_low ?
+        (cuts_high ? logsubexp(below, upto) : log1mexp(below)) : upto
+    return _interval(below, upto, between)
+end
+
+function _interval(below, upto, between)
+    return below, exp(below), exp(upto), exp(between), between
+end
+
+# log P(X < l).
+_log_below(d::ContinuousUnivariateDistribution, l) = logcdf_ad_safe(d, l)
+_log_below(d, l) = logsubexp(logcdf_ad_safe(d, l), logpdf(d, l))
+
+# Scoring many observations converts the parameters once. The Distributions
+# methods convert them again for each observation.
+function loglikelihood(
+        d::Truncated{<:_UnivariateWrapper}, x::AbstractArray{<:Real}
+    )
+    l, u = d.lower, d.upper
+    total = loglikelihood(d.untruncated, x) - length(x) * d.logtp
+    inside(xi) = (l === nothing || primal(xi) >= primal(l)) &&
+        (u === nothing || primal(xi) <= primal(u))
+    return all(inside, x) ? total : oftype(total, -Inf)
+end
+
+function loglikelihood(
+        d::Distributions.Censored{<:_UnivariateWrapper},
+        x::AbstractArray{<:Real}
+    )
+    l, u = d.lower, d.upper
+    inside(xi) = (l === nothing || primal(xi) > primal(l)) &&
+        (u === nothing || primal(xi) < primal(u))
+    at(bound) = xi -> bound !== nothing && primal(xi) == primal(bound)
+    within = filter(inside, x)
+    n_low = count(at(l), x)
+    n_high = u === nothing || at(l)(u) ? 0 : count(at(u), x)
+    total = zero(eltype(d.uncensored.vals)) * zero(float(eltype(x)))
+    length(within) + n_low + n_high == length(x) || return oftype(total, -Inf)
+    isempty(within) || (total += loglikelihood(d.uncensored, within))
+    l === nothing || n_low == 0 || (total += n_low * logpdf(d, l))
+    u === nothing || n_high == 0 || (total += n_high * logpdf(d, u))
+    return total
+end
+
 # `typeof(d)(params(d)...)` cannot rebuild `Reparameterised` because the family
 # and parameter names live in type parameters, so extend `primal_distribution`
 # to strip AD wrappers via `_build` while keeping canonical order and invalid

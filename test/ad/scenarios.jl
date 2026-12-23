@@ -555,3 +555,54 @@ end
         end
     end
 end
+
+# `truncated` works out the probability of its interval when it is built, so a
+# tape must work it out again, and check the parameters again, on each replay.
+@testitem "Truncated families on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: Distributions, reparameterise
+    using .Distributions
+    cases = (
+        (Gamma, (:mean, :sd), [8.0, 3.0], [5.0, 1.0], [-8.0, 3.0]),
+        (LogNormal, (:mean, :sd), [8.0, 3.0], [5.0, 1.0], [8.0, 0.0]),
+        (Weibull, (:mean, :sd), [8.0, 3.0], [5.0, 1.0], [8.0, -3.0]),
+        (
+            NegativeBinomial, (:mean, :overdispersion),
+            [8.0, 0.5], [5.0, 0.0], [-8.0, 0.5],
+        ),
+    )
+    @testset "$(D) in $((lower, upper))" for (D, names, points...) in cases,
+            (lower, upper) in ((2.0, nothing), (nothing, 12.0), (2.0, 12.0))
+        build(p) = truncated(
+            reparameterise(
+                D; NamedTuple{names}(Tuple(p))..., check_args = false
+            ); lower, upper
+        )
+        for f in (logpdf, pdf, cdf)
+            target(p) = f(build(p), 5)
+            for start in points
+                tape = ReverseDiff.compile(
+                    ReverseDiff.GradientTape(target, start)
+                )
+                for p in points
+                    out = ReverseDiff.DiffResults.GradientResult(p)
+                    ReverseDiff.gradient!(out, tape, p)
+                    @test ReverseDiff.DiffResults.value(out) ≈ target(p)
+                    @test ReverseDiff.DiffResults.gradient(out) ≈
+                        ForwardDiff.gradient(target, p)
+                end
+            end
+        end
+        @test logpdf(build(last(points)), 5) == -Inf
+    end
+    # The bounds can be tracked as well.
+    by_bounds(b) = logpdf(
+        truncated(reparameterise(Gamma; mean = 8.0, sd = 3.0), b[1], b[2]), 5.0
+    )
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(by_bounds, [2.0, 12.0]))
+    @test ReverseDiff.gradient!([0.0, 0.0], tape, [1.0, 20.0]) ≈
+        ForwardDiff.gradient(by_bounds, [1.0, 20.0])
+end

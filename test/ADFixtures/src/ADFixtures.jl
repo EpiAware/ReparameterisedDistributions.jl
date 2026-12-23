@@ -20,7 +20,7 @@ module ADFixtures
     using Distributions: Bernoulli, Beta, Exponential, Frechet, Gamma,
         InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
         SkewNormal, Weibull, censored, logpdf, cdf, logccdf, logcdf,
-        logdiffcdf, loglikelihood, mean
+        logdiffcdf, loglikelihood, mean, truncated
     using ReparameterisedDistributions: GLMDistribution, reparameterise
     using SparseArrays: sparse
 
@@ -124,6 +124,52 @@ module ADFixtures
 
     function _gamma_meansd_loglik(θ, obs)
         d = reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false)
+        return sum(x -> logpdf(d, x), obs)
+    end
+
+    # The observations and the bounds of a truncation.
+    _truncation(l, u) = (Constant(_OBS), Constant(l), Constant(u))
+
+    const _BOUNDED = [2.5, 4.0, 7.5, 12.0, 20.0]
+    const _BOUNDED_COUNTS = [0, 2, 5, 11, 20]
+    # Many observations between two bounds, of which 0 cuts nothing off.
+    _truncated_from_0(θ, obs) = loglikelihood(
+        truncated(
+            reparameterise(
+                InverseGaussian; mean = θ[1], sd = θ[2], check_args = false
+            ), 0.0, 20.0
+        ), obs
+    )
+    _censored_from_0(θ, obs) = loglikelihood(
+        censored(
+            reparameterise(
+                Weibull; mean = θ[1], sd = θ[2], check_args = false
+            ), 0.0, 20.0
+        ), obs
+    )
+    _bounded_counts(θ, obs) = loglikelihood(
+        truncated(
+            reparameterise(
+                NegativeBinomial;
+                mean = θ[1], overdispersion = θ[2], check_args = false
+            ), 0, 20
+        ), obs
+    )
+    _inside_loglik(θ, obs) = loglikelihood(
+        truncated(
+            reparameterise(
+                Weibull; mean = θ[1], sd = θ[2], check_args = false
+            ), 2.0, 30.0
+        ), obs
+    )
+
+    # Truncated below, above or on both sides.
+    function _truncated_loglik(θ, obs, lower, upper)
+        d = truncated(
+            reparameterise(
+                Gamma; mean = θ[1], shape = θ[2], check_args = false
+            ), lower, upper
+        )
         return sum(x -> logpdf(d, x), obs)
     end
 
@@ -408,6 +454,47 @@ module ADFixtures
                 [8.0, 3.0], reals,
             ),
             (
+                "truncated(InverseGaussian(mean, sd)) from 0",
+                _truncated_from_0, [4.0, 2.0], (Constant(_BOUNDED),),
+            ),
+            (
+                "censored(Weibull(mean, sd)) from 0", _censored_from_0,
+                [8.0, 3.0], (Constant(_BOUNDED),),
+            ),
+            (
+                "truncated(NegativeBinomial(mean, overdispersion)) from 0",
+                _bounded_counts, [4.0, 0.5], (Constant(_BOUNDED_COUNTS),),
+            ),
+            (
+                "truncated(Weibull(mean, sd)) both", _inside_loglik,
+                [8.0, 3.0], (Constant(_BOUNDED),),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) below", _truncated_loglik,
+                [8.0, 3.0], _truncation(2.0, nothing),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) above", _truncated_loglik,
+                [8.0, 3.0], _truncation(nothing, 30.0),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) both", _truncated_loglik,
+                [8.0, 3.0], _truncation(2.0, 30.0),
+            ),
+            # The same at a negative mean: `-Inf` with a zero gradient.
+            (
+                "truncated(Gamma(mean, shape)) below at invalid moments",
+                _truncated_loglik, [-8.0, 3.0], _truncation(2.0, nothing),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) above at invalid moments",
+                _truncated_loglik, [-8.0, 3.0], _truncation(nothing, 30.0),
+            ),
+            (
+                "truncated(Gamma(mean, shape)) both at invalid moments",
+                _truncated_loglik, [-8.0, 3.0], _truncation(2.0, 30.0),
+            ),
+            (
                 "Distributions.Frechet mean (gamma rule)", _frechet_mean,
                 [4.5], (Constant(1.0),),
             ),
@@ -557,6 +644,9 @@ module ADFixtures
     function reference_function_overrides()
         nb = "NegativeBinomial(mean, overdispersion)"
         glm = "GLM NegativeBinomial log loglik"
+        # `-Inf` at every point nearby, so its exponential is the constant 0.
+        gamma = "truncated(Gamma(mean, shape))"
+        density(args...) = exp(_truncated_loglik(args...))
         return Dict{String, Function}(
             "$nb loglik near Poisson" => _textbook_loglik,
             "$nb loglik at the Poisson" => _textbook_loglik,
@@ -565,6 +655,9 @@ module ADFixtures
             "$nb tails at the Poisson" => _textbook_tails,
             "$glm near Poisson" => _textbook_glm,
             "$glm at the Poisson" => _textbook_glm,
+            "$gamma below at invalid moments" => density,
+            "$gamma above at invalid moments" => density,
+            "$gamma both at invalid moments" => density,
         )
     end
 

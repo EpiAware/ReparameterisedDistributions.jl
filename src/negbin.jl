@@ -240,6 +240,8 @@ _check_conversion(::Type{NegativeBinomial}, ::_NegBinNames, vals) = nothing
 # numbers, or a tuple of them and then at most one more.
 _one_step(f::F, x) where {F} = f(x)
 _one_step(f::F, x, y) where {F} = f(x, y)
+# The same for `f(args)` that returns a tuple of `N` numbers, one step for each.
+_steps(f::F, ::Val{N}, args::Tuple) where {F, N} = f(args)::NTuple{N, Any}
 
 # Checked on plain numbers, as in `_valid`. The GLMs use these too.
 _nonnegative(x) = isfinite(primal(x)) && primal(x) >= 0

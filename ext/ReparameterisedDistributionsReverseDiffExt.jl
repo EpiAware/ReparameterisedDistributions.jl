@@ -86,6 +86,12 @@ for (V, X) in (
     end
 end
 
+function ReparameterisedDistributions._steps(
+        f::F, ::Val{N}, args::_TrackedNumbers
+    ) where {F, N}
+    return ntuple(i -> _step((v...) -> f(promote(v...))[i], args...), Val(N))
+end
+
 @noinline function ReverseDiff.special_forward_exec!(
         step::SpecialInstruction{<:_Step}
     )
