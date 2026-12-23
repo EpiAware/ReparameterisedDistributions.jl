@@ -44,7 +44,6 @@ logpdf(bad, 0.3)
 ```
 
 An invalid distribution has no mean, quantile or draw, so asking for one raises an error.
-A compiled ReverseDiff tape recorded at an invalid point can keep giving `-Inf` when it is replayed, so record it at a valid one.
 
 ## Supported parameterisations
 
@@ -102,7 +101,7 @@ It must be one that `d` was built with, or `rescale` raises an `ArgumentError`.
 ## GLM likelihoods
 
 `GLMDistribution` is the likelihood of a generalised linear model: the distribution of an observation vector given covariates `X`.
-It can sit on the left of `~` in a Turing model.
+It goes on the right of `~` in a Turing model.
 
 ```@example getting-started
 using ReparameterisedDistributions: GLMDistribution
