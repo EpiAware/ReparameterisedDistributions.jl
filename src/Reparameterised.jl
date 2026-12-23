@@ -511,6 +511,8 @@ function logdiffcdf(
         end
         # The two are equal when nothing lies between the points.
         primal(small) < primal(big) || return T(-Inf)
+        # Nothing lies beyond the second point, and -Inf has no slope.
+        primal(small) == -Inf && return convert(T, big)
         return convert(T, big + log1mexp(small - big))
     end
 end
@@ -519,7 +521,10 @@ quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
 # The Distributions fallbacks for these go through `1 - q`, which loses a small
 # upper tail. So does its own `cquantile` for the InverseGaussian, but not its
 # `invlogccdf`.
-cquantile(d::Reparameterised, q::Real) = invlogccdf(d, log(q))
+function cquantile(d::Reparameterised, q::Real)
+    primal(q) > 1 && throw(DomainError(q, "cquantile needs 0 <= q <= 1"))
+    return invlogccdf(d, log(q))
+end
 invlogccdf(d::Reparameterised, lq::Real) = invlogccdf(native(d), lq)
 
 mean(d::Reparameterised) = mean(native(d))

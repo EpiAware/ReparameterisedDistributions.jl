@@ -42,6 +42,10 @@ end
         x = invlogccdf(d, -500.0)
         @test logccdf(d, x) <= -500 < logccdf(d, x - 1)
     end
+    for d in laws[1:6], q in (1.1, -0.1)
+        @test_throws DomainError cquantile(d, q)
+    end
+    @test cquantile(first(laws), 1.0) == 0
     near_poisson = last(laws)
     for q in (0.0, 1.5, NaN)
         @test_throws DomainError cquantile(near_poisson, q)
@@ -54,11 +58,24 @@ end
 @testitem "logdiffcdf is the probability between two points" setup = [
     Tails,
 ] begin
+    using ForwardDiff
     for d in laws
         a, b = d == laws[6] ? (0.2, 0.5) : (3, 9)
         @test logdiffcdf(d, b, a) ≈ log(cdf(d, b) - cdf(d, a))
         @test logdiffcdf(d, a, a) == -Inf
         @test_throws ArgumentError logdiffcdf(d, a, b)
+    end
+    # From the end of the support it is the log cdf, and to it the log ccdf.
+    for (D, vals) in (
+            (Exponential, (; rate = 0.5)),
+            (InverseGaussian, (; mean = 8.0, sd = 2.0)),
+        )
+        law(p) = reparameterise(D; NamedTuple{keys(vals)}(Tuple(p))...)
+        p = collect(values(vals))
+        slope(f) = ForwardDiff.gradient(f ∘ law, p)
+        @test logdiffcdf(law(p), 3.0, 0.0) ≈ logcdf(law(p), 3.0)
+        @test slope(d -> logdiffcdf(d, 3.0, 0.0)) ≈ slope(d -> logcdf(d, 3.0))
+        @test slope(d -> logdiffcdf(d, Inf, 9.0)) ≈ slope(d -> logccdf(d, 9.0))
     end
     invalid = reparameterise(Gamma; mean = -8.0, sd = 2.0, check_args = false)
     @test logdiffcdf(invalid, 9.0, 3.0) == -Inf

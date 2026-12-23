@@ -220,7 +220,7 @@ function _mean_overdispersion(
         d::Reparameterised{NegativeBinomial, (:dispersion, :mean)}
     )
     dispersion, mean = d.vals
-    return mean, inv(dispersion)
+    return mean, _inv_dispersion(dispersion)
 end
 
 # The density holds where the native parameters do not, so building one does not
@@ -239,6 +239,14 @@ _one_step(f::F, x, y) where {F} = f(x, y)
 _nonnegative(x) = isfinite(primal(x)) && primal(x) >= 0
 _positive(x) = isfinite(primal(x)) && primal(x) > 0
 _valid_negbin(mean, a) = _nonnegative(mean) && _nonnegative(a)
+
+# The overdispersion for a dispersion, or Inf, which is invalid, for one that is
+# not positive. The slope of the inverse at 0 is infinite, and would turn the
+# slope of 0 at an invalid point into NaN.
+_inv_dispersion(dispersion) = _one_step(_inv_positive, (dispersion,))
+function _inv_positive((x,))
+    return primal(x) > 0 ? inv(x) : oftype(inv(x), Inf)
+end
 
 # The type of the result, which an integer count leaves as the parameters'.
 _negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)
