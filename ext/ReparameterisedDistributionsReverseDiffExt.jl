@@ -81,7 +81,8 @@ for (V, X) in (
     @eval function ReparameterisedDistributions._one_step(
             f::F, vals::$V, x::$X
         ) where {F}
-        return _step((v...) -> f(promote(Base.front(v)...), last(v)), vals..., x)
+        g(v...) = f(promote(Base.front(v)...), last(v))
+        return _step(g, vals..., x)
     end
 end
 

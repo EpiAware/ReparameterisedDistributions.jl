@@ -532,8 +532,9 @@ logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
 ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
 logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
-# log P(y < X <= x), from the upper tail when both points are above the mean. The
-# Distributions method always uses the lower one, whose logs are both 0 far up.
+# log P(y < X <= x), from the upper tail when both points are above the mean.
+# The Distributions method always uses the lower one, whose logs are both 0 far
+# up.
 function logdiffcdf(
         d::Reparameterised{D, names}, x::Real, y::Real
     ) where {D, names}

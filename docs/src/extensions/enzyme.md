@@ -8,6 +8,8 @@ It adds a rule that keeps Enzyme out of the root-find behind a numeric conversio
 The package gives the derivative of the root itself, from the implicit function theorem.
 Load Enzyme to get it.
 
+It also adds rules for the linear predictor and the fast log-densities of a `GLMDistribution`, so Enzyme differentiates them without runtime activity.
+
 ## Public API
 
 The extension's docstrings render here.

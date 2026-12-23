@@ -7,8 +7,8 @@
 #
 # It is Loader's saddle-point form, as in R's `dnbinom_mu`: a deviance, which is
 # 0 where y = mean, plus small terms. No two large terms cancel, so it is also
-# accurate at large counts and in Float32. Away from the Poisson the density uses
-# the usual formula, which is faster (see `_far_from_poisson`).
+# accurate at large counts and in Float32. Away from the Poisson the density
+# uses the usual formula, which is faster (see `_far_from_poisson`).
 
 # log1p(u) / u. At a small `u` only the series keeps the derivative's digits.
 function _log1p_ratio(u)

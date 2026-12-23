@@ -218,8 +218,8 @@ end
 end
 
 # A tape recorded at one point and replayed at others. ReverseDiff keeps the
-# branches it recorded, so a density that chooses its formula from the parameters
-# has to be one step on the tape. The points take different formulas.
+# branches it recorded, so a density that chooses its formula from the
+# parameters has to be one step on the tape. The points take different formulas.
 @testitem "NegativeBinomial on a replayed compiled tape" tags = [
     :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
