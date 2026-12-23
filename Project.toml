@@ -29,12 +29,15 @@ ReparameterisedDistributionsReverseDiffExt = "ReverseDiff"
 ReparameterisedDistributionsRootsExt = "Roots"
 ReparameterisedDistributionsTestExt = "Test"
 
+[sources]
+EpiAwareADTools = {rev = "e68050f9cbf5a19c4ac47419dc7858153b267ead", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+
 [compat]
 ChainRulesCore = "1"
 Distributions = "0.25.100"
 DocStringExtensions = "0.9, 0.10"
 Enzyme = "0.13"
-EpiAwareADTools = "0.2.4"
+EpiAwareADTools = "0.2.5"
 LogExpFunctions = "0.3, 1"
 Mooncake = "0.5"
 PrecompileTools = "1"

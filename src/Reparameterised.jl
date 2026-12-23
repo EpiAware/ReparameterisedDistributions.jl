@@ -463,6 +463,13 @@ params(d::Reparameterised) = d.vals
 
 Base.minimum(d::Reparameterised) = minimum(native(d))
 Base.maximum(d::Reparameterised) = maximum(native(d))
+# These have the same support at any parameters, so they need no conversion and
+# answer at invalid ones too.
+const _FixedSupport = Union{
+    Beta, Exponential, Gamma, InverseGaussian, LogNormal, SkewNormal, Weibull,
+}
+Base.minimum(::Reparameterised{D}) where {D <: _FixedSupport} = minimum(D)
+Base.maximum(::Reparameterised{D}) where {D <: _FixedSupport} = maximum(D)
 
 insupport(d::Reparameterised, x::Real) = insupport(native(d), x)
 
@@ -632,12 +639,10 @@ function loglikelihood(
     return total
 end
 
-# `typeof(d)(params(d)...)` cannot rebuild `Reparameterised` because the family
-# and parameter names live in type parameters, so extend `primal_distribution`
-# to strip AD wrappers via `_build` while keeping canonical order and invalid
-# `check_args = false` proposals intact.
-function primal_distribution(d::Reparameterised{D, names}) where {D, names}
-    return _build(D, Val(names), map(primal, d.vals); check_args = false)
+# Invalid values pass through unchecked, as a sampler can propose them. `g` may
+# return different number types, which are promoted to one.
+function map_params(g::G, d::Reparameterised{D, names}) where {G, D, names}
+    return _reparameterised(D, names, promote(map(g, d.vals)...))
 end
 
 # The generic `loglikelihood` sums `logpdf`, which would convert to the native
