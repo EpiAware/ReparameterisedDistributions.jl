@@ -4,8 +4,8 @@
 
 ## Scope
 
-It adds the root-find for conversions that have no closed form, such as `Weibull` by mean and standard deviation.
-Load Roots to use one of these.
+It adds the root-find for conversions that have no closed form, when a family you register calls `solve_moment`.
+No family in this package needs it.
 Without it, the conversion raises an error that asks for Roots.
 
 ## Public API

@@ -76,7 +76,7 @@ end
     using Distributions, Turing, Random
 
     # The same shape as the LogNormal tests above, but through the
-    # solver-backed Weibull conversion rather than a closed form — the
+    # Weibull conversion, which is not a closed form — the
     # gradient with respect to the moments has to be right for NUTS to
     # sample at all.
     @model function delays(x)

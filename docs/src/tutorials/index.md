@@ -65,7 +65,7 @@ Truncating or censoring one also gives `-Inf`.
 | `Beta` | `mean`, `var` | as above, given the variance |
 | `InverseGaussian` | `mean`, `sd` | `lambda = mean³ / var`; the mean is native |
 | `InverseGaussian` | `mean`, `var` | as above, given the variance |
-| `Weibull` | `mean`, `sd` | numeric: the CV pins the shape by a scalar root-find; the scale then follows in closed form |
+| `Weibull` | `mean`, `sd` | numeric: the CV pins the shape by one equation; the scale then follows in closed form |
 | `Weibull` | `mean`, `var` | as above, given the variance |
 
 `Weibull(mean, sd)` has no exact closed form.

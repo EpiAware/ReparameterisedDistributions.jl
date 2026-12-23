@@ -44,11 +44,10 @@ end
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
-# Second-order Enzyme through the Weibull root-find, which
-# `ReparameterisedDistributionsEnzymeExt` keeps out of differentiation. Reverse
-# mode is right through `loglikelihood`, which converts once, and fails for a
-# sum of log densities, which convert one at a time. Both modes are in one item
-# so that either Enzyme job runs it.
+# Second-order Enzyme through the Weibull conversion. Reverse mode is right
+# through `loglikelihood`, which converts once, and fails for a sum of log
+# densities, which convert one at a time. Both modes are in one item so that
+# either Enzyme job runs it.
 #
 # Deliberately NOT testing the Mooncake side here or anywhere else in
 # this package: `SecondOrder(AutoForwardDiff(), AutoMooncake())` over
@@ -287,7 +286,8 @@ end
     end
 end
 
-# The same for Weibull, whose shape comes from a root-find.
+# The same for Weibull, whose shape comes from an equation, and for a family
+# that uses `solve_moment`.
 @testitem "Weibull on a replayed compiled tape" tags = [
     :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
@@ -301,6 +301,12 @@ end
             ("sd", x -> ADFixtures.logpdf(by_sd(x), 7.0)),
             ("var", x -> ADFixtures.logpdf(by_var(x), 7.0)),
             ("cdf", x -> ADFixtures.cdf(by_sd(x), 7.0)),
+            (
+                "solve_moment",
+                x -> ADFixtures._weibull_cvmean_loglik(
+                    [x[2] / x[1], x[1]], [7.0]
+                ),
+            ),
         )
         for start in points
             tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))

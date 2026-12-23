@@ -282,8 +282,8 @@ end
 #   cv^2 = Γ(1 + 2/a) / Γ(1 + 1/a)^2 - 1
 #
 # The scale cancels out of the CV relation, so the shape is pinned by one
-# bounded, monotone equation in the CV alone, solved via `solve_moment`
-# (numeric.jl); the scale then follows in closed form.
+# bounded, monotone equation in the CV alone; the scale then follows in closed
+# form.
 #
 # Solved in `s = log(a)` and `u = exp(-s) = 1/a`, taking logs of the CV
 # relation to avoid `Γ(1 + 2/a)` overflowing at small shapes:
@@ -292,8 +292,7 @@ end
 #
 # `dF/ds = 2u * [digamma(1+u) - digamma(1+2u)] < 0` everywhere, since
 # `digamma` is increasing and `1 + 2u > 1 + u` for `u > 0`: the CV is a
-# strictly decreasing, bijective function of the shape, so any
-# sign-changing bracket finds the unique root safely.
+# strictly decreasing, bijective function of the shape, so there is one root.
 function _weibull_residual(s, vals)
     mean, sd = vals
     u = exp(-s)
@@ -305,10 +304,7 @@ function _weibull_deriv(s, vals)
     return 2u * (digamma(1 + u) - digamma(1 + 2u))
 end
 
-# The bracket is built in the promoted input type, so a `Float32` wrapper
-# solves, and comes back, in `Float32` rather than silently widening.
-#
-# `shape_min` and `shape_max` are measured, not derived: both the scale
+# The shapes this supports. They are measured, not derived: both the scale
 # completion in `to_native` and Distributions.jl's own `var(::Weibull)`
 # overflow before the residual equation itself does, and near `shape_max`
 # a residual within tolerance can still miss the requested CV by more than
@@ -316,13 +312,7 @@ end
 _weibull_shape_min(::Type{T}) where {T} = T(0.0125)
 _weibull_shape_max(::Type{T}) where {T} = T(5_000.0)
 
-function _weibull_bracket(pvals)
-    T = eltype(pvals)
-    return log(_weibull_shape_min(T)), log(_weibull_shape_max(T))
-end
-
-# Both CV bounds are the CV attained at the bracket's own ends, so they are
-# derived from the bracket rather than hand-tuned.
+# Both CV bounds are the CV attained at those shapes.
 function _weibull_cv_min(::Type{T}) where {T}
     return T(pi) / (sqrt(T(6)) * _weibull_shape_max(T))
 end
@@ -336,9 +326,7 @@ function _weibull_cv_max(::Type{T}) where {T}
     return exp(x / 2)
 end
 
-# The window the root-find can actually solve, checked before `to_native`
-# runs the solve, so an out-of-window request is `-Inf` rather than
-# reaching `_check_bracket`'s throw.
+# The window where the shape is supported, so a request outside it is `-Inf`.
 function valid_moments(::Type{Weibull}, ::Val{(:mean, :sd)}, vals)
     mean, sd = vals
     (mean > 0 && sd > 0) || return false
@@ -347,14 +335,41 @@ function valid_moments(::Type{Weibull}, ::Val{(:mean, :sd)}, vals)
     return _weibull_cv_min(T) < cv < _weibull_cv_max(T)
 end
 
-# The shape follows from the solved root; the scale then follows in closed
-# form, `b = mean / Γ(1 + 1/a) = mean * exp(-logΓ(1 + u))`.
-function to_native(::Type{Weibull}, ::Val{(:mean, :sd)}, vals)
-    mean, sd = vals
-    s = solve_moment(
-        Weibull, Val((:mean, :sd)), _weibull_residual,
-        _weibull_deriv, _weibull_bracket, vals
-    )
+# The root for plain moments, to about 1.2e-4 over the whole window, which
+# leaves little for `_differentiable_root` to do. This costs much less than
+# `solve_moment`, which knows nothing about the equation.
+#
+# It starts from the `u` where (pi^2 / 6) u^2 / (1 + b u) equals log1p(cv^2).
+# That is the left side of the equation at a small `u` and, for the `b` below,
+# at a large one, and is within 7% of the root in between. A polynomial fitted
+# to the exact roots takes off the rest.
+const _WEIBULL_CORRECTION = (
+    0.0001217, 0.0947389, 0.2663689, -1.2964912, 3.6095274, -4.8169036,
+    2.1410568,
+)
+
+function _weibull_root(vals)
+    k = log1p((last(vals) / first(vals))^2)
+    a = pi^2 / 6
+    bk = k * a / (2 * log(2))
+    u = (bk + sqrt(bk^2 + 4 * a * k)) / (2 * a)
+    q = sqrt(k)
+    s = -log(u) - evalpoly(q / (1 + q), _WEIBULL_CORRECTION)
+    return oftype(k, s)
+end
+
+# The shape follows from the solved root; the scale then follows in closed form,
+# `b = mean / Γ(1 + 1/a) = mean * exp(-logΓ(1 + u))`. The solve is one step for
+# ReverseDiff, as in `solve_moment`.
+function to_native(::Type{Weibull}, names::Val{(:mean, :sd)}, vals)
+    s = _one_step(vals) do v
+        return _differentiable_root(
+            Weibull, names, _weibull_residual, _weibull_deriv,
+            _weibull_root(map(primal, v)), v
+        )
+    end
     u = exp(-s)
-    return Weibull(exp(s), mean * exp(-loggamma(1 + u)); check_args = false)
+    return Weibull(
+        exp(s), first(vals) * exp(-loggamma(1 + u)); check_args = false
+    )
 end

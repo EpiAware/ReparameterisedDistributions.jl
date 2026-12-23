@@ -16,7 +16,6 @@
 Solve a family's moment equation for a scalar `s`, with an exact derivative.
 
 Call this inside a [`to_native`](@ref) method, with three functions of your own.
-`Weibull` in `src/families.jl` is an example.
 
 - `residual(s, vals)` is the moment equation, zero at the solution.
 - `deriv(s, vals)` is its derivative with respect to `s`.
@@ -76,10 +75,17 @@ function _solve_moment(
     lo, hi = bracket(pvals)
     f = s -> residual(s, pvals)
     _check_bracket(D, Val(names), vals, f(lo), f(hi))
-    # The Enzyme and Mooncake extensions treat this call as constant, so the
-    # loop below must follow it. Without the loop they would silently return a
-    # wrong gradient.
+    # The Enzyme and Mooncake extensions treat this call as constant, so
+    # `_differentiable_root` must follow it. Without that they would silently
+    # return a wrong gradient.
     s = _solve_moment_equation(f, lo, hi)
+    return _differentiable_root(D, Val(names), residual, deriv, s, vals)
+end
+
+# The root `s`, found on plain numbers, with its derivatives by `vals`.
+function _differentiable_root(
+        ::Type{D}, ::Val{names}, residual::R, deriv::G, s, vals
+    ) where {D, names, R, G}
     for _ in 1:2
         s = s - residual(s, vals) / deriv(s, vals)
     end
