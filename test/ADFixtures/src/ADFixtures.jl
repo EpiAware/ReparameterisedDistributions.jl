@@ -628,6 +628,9 @@ module ADFixtures
     function reference_function_overrides()
         nb = "NegativeBinomial(mean, overdispersion)"
         glm = "GLM NegativeBinomial log loglik"
+        # `-Inf` at every point nearby, so its exponential is the constant 0.
+        gamma = "truncated(Gamma(mean, shape))"
+        density(args...) = exp(_truncated_loglik(args...))
         return Dict{String, Function}(
             "$nb loglik near Poisson" => _textbook_loglik,
             "$nb loglik at the Poisson" => _textbook_loglik,
@@ -636,6 +639,9 @@ module ADFixtures
             "$nb tails at the Poisson" => _textbook_tails,
             "$glm near Poisson" => _textbook_glm,
             "$glm at the Poisson" => _textbook_glm,
+            "$gamma below at invalid moments" => density,
+            "$gamma above at invalid moments" => density,
+            "$gamma both at invalid moments" => density,
         )
     end
 
