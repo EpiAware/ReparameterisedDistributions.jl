@@ -10,8 +10,8 @@
 module ReparameterisedDistributionsTestExt
 
 import ReparameterisedDistributions: test_reparameterisation
-using ReparameterisedDistributions: native, reparameterise, to_native,
-    valid_moments
+using ReparameterisedDistributions: native, parameter_support,
+    reparameterise, to_native, valid_moments
 using Distributions: Distributions, Distribution, logpdf, mean, params, pdf,
     std, var
 using Random: Xoshiro
@@ -54,6 +54,13 @@ function test_reparameterisation(
         v = valid_moments(D, Val(names), pvals)
         @test v isa Bool
         @test v === true
+
+        # One `(lo, hi)` per name, a non-empty interval, holding the valid
+        # point given.
+        ps = parameter_support(D, Val(names))
+        @test length(ps) == length(names)
+        @test all(((lo, hi),) -> lo < hi, ps)
+        @test all((((lo, hi), x),) -> lo <= x <= hi, zip(ps, pvals))
 
         # The conversion is inferred to a concrete distribution of the
         # family, and never admits `nothing`. This invariant matters:
