@@ -443,7 +443,7 @@ julia> (nd isa LogNormal, round.(params(nd); digits = 4))
 function to_native(::Type{D}, ::Val{names}, vals) where {D, names}
     known = map(_listed, _registered(D))
     # A variance is looked up as its standard deviation.
-    asked = _listed(names) * (names == (:mean, :sd) ? " (or var)" : "")
+    asked = names == (:mean, :sd) ? "mean and sd (or var)" : _listed(names)
     throw(
         ArgumentError(
             "no reparameterisation of $(D) by $(asked) is " *

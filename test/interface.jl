@@ -261,7 +261,7 @@ end
 
 @testitem "A truncated, censored or shifted template is refused" begin
     using ReparameterisedDistributions, Distributions
-    shifted(d; upper) = upper - 2 * d
+    shifted(d; upper) = upper + 2 * d
     for cut in (truncated, censored, shifted)
         template = cut(Gamma(2.0, 1.0); upper = 10.0)
         @test_throws "reparameterise the distribution first" reparameterise(
