@@ -26,7 +26,7 @@
         (Exponential, (:rate,), (0.5,), ((-0.5,), (0.0,))),
         (
             NegativeBinomial, (:mean, :overdispersion), (10.0, 0.1),
-            ((10.0, 0.0), (-10.0, 0.1)),
+            ((10.0, -0.1), (-10.0, 0.1)),
         ),
         (
             NegativeBinomial, (:dispersion, :mean), (2.0, 10.0),

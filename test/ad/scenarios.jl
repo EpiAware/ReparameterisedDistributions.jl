@@ -17,6 +17,10 @@ end
     test_working_backend("ReverseDiff (tape)")
 end
 
+@testitem "ReverseDiff (compiled) gradients (marginal)" tags = [:ad, :reversediff_compiled] setup = [ADHelpers] begin
+    test_working_backend("ReverseDiff (compiled)")
+end
+
 @testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers] begin
     test_working_backend("Enzyme forward")
 end
@@ -63,4 +67,64 @@ end
     @test DifferentiationInterface.hessian(f, fwd, θ) ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
     rev = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
     @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
+end
+
+# A tape recorded at one point and replayed at others. ReverseDiff keeps the
+# branches it recorded, so a density that chooses its formula from the parameters
+# has to be one step on the tape. The points take different formulas.
+@testitem "NegativeBinomial on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: reparameterise
+    counts = [0, 3, 100]
+    by_a(x) = reparameterise(
+        ADFixtures.NegativeBinomial; mean = x[1], overdispersion = x[2],
+        check_args = false
+    )
+    by_k(x) = reparameterise(
+        ADFixtures.NegativeBinomial; mean = x[1], dispersion = 1 / x[2],
+        check_args = false
+    )
+    points = (
+        [101.0, 0.005], [5.0, 0.5], [1000.0, 0.1], [300.0, 0.1], [150.0, 0.005],
+        [100.0, 1.0e-12], [1.0e16, 2.0], [0.01, 3.0], [-1.0, 0.5], [3.0, -0.5],
+    )
+    @testset "$(name)" for (name, f) in (
+            ("logpdf", x -> sum(y -> ADFixtures.logpdf(by_a(x), y), counts)),
+            ("dispersion", x -> ADFixtures.logpdf(by_k(x), 100)),
+            ("loglikelihood", x -> ADFixtures.loglikelihood(by_a(x), counts)),
+            ("one parameter", x -> ADFixtures.logpdf(by_a((x[1], 0.3)), 100)),
+        )
+        for start in points
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+            for x in points
+                g = ReverseDiff.gradient!(similar(x), tape, x)
+                @test g ≈ ForwardDiff.gradient(f, x)
+            end
+        end
+    end
+    # The Poisson limit, where a parameter is at the edge of its range. At
+    # a = 0 the slope in `a` is ((y - mean)^2 - y) / 2.
+    @testset "Poisson limit" begin
+        by_dispersion(x) = reparameterise(
+            ADFixtures.NegativeBinomial; mean = x[1], dispersion = x[2],
+            check_args = false
+        )
+        by_minus_a(x) = by_a((x[1], -x[2]))
+        for (build, start, x, slope) in (
+                (by_a, [8.0, 0.5], [8.0, 0.0], -3.0),
+                (by_minus_a, [8.0, -0.5], [8.0, 0.0], 3.0),
+                (by_dispersion, [8.0, 2.0], [8.0, Inf], 0.0),
+            )
+            f = x -> ADFixtures.logpdf(build(x), 7)
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+            out = ReverseDiff.DiffResults.GradientResult(x)
+            ReverseDiff.gradient!(out, tape, x)
+            @test ReverseDiff.DiffResults.value(out) ≈ f(x)
+            @test ReverseDiff.DiffResults.gradient(out) ≈ [-0.125, slope]
+            @test ForwardDiff.gradient(f, x) ≈ [-0.125, slope]
+        end
+    end
 end

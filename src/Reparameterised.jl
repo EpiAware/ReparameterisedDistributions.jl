@@ -237,15 +237,20 @@ function _build(
     pvals = promote(map(float, cvals)...)
     d = _reparameterised(D, cnames, pvals)
     if check_args
-        valid_moments(D, Val(cnames), pvals) || throw(
+        _valid(D, Val(cnames), pvals) || throw(
             DomainError(
                 pvals,
                 "invalid $(collect(cnames)) for $(D)"
             )
         )
-        _check_native(to_native(D, Val(cnames), pvals))
+        _check_conversion(D, Val(cnames), pvals)
     end
     return d
+end
+
+# A family whose density does not use the native distribution can skip this.
+function _check_conversion(::Type{D}, names::Val, vals) where {D}
+    return _check_native(to_native(D, names, vals))
 end
 
 # The docstring below must stay immediately adjacent to the function it
@@ -353,6 +358,15 @@ function parameter_support(d::Reparameterised{D, names}) where {D, names}
     return parameter_support(D, Val(names))
 end
 
+# `valid_moments` on plain numbers. ForwardDiff breaks a tie by the derivative,
+# so for its numbers `x > 0` can hold, and `x >= 0` fail, at exactly zero.
+function _valid(::Type{D}, names::Val, vals) where {D}
+    return valid_moments(D, names, map(primal, vals))::Bool
+end
+function _valid(d::Reparameterised{D, names}) where {D, names}
+    return _valid(D, Val(names), d.vals)
+end
+
 # Force the native conversion through the family's own argument checks once,
 # at construction. `to_native` itself builds with `check_args = false` so it
 # stays branch-free and differentiable on the hot path; this catches a class
@@ -367,8 +381,7 @@ end
 
 The native distribution a wrapper's alternative parameters convert to.
 
-Every density, moment and sampling method on a `Reparameterised` goes through
-this, so it is also the way to reach the native parameters — the ones the
+Most methods on a `Reparameterised` go through this, so it is also the way to reach the native parameters — the ones the
 wrapped family was actually built from — when the moments alone are not
 enough: `params(native(d))` rather than `params(d)`. Throws a `DomainError`
 if `d`'s parameters are invalid — see [`valid_moments`](@ref).
@@ -391,7 +404,7 @@ julia> round.(params(native(d)); digits = 4)
 - [`valid_moments`](@ref): the per-family guard checked first.
 "
 function native(d::Reparameterised{D, names}) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || throw(
+    _valid(d) || throw(
         DomainError(
             d.vals,
             "invalid $(collect(names)) for $(D)"
@@ -618,7 +631,7 @@ function Base.show(
     ) where {D, names}
     show(io, d)
     print(io, "\n  native: ")
-    if valid_moments(D, Val(names), d.vals)::Bool
+    if _valid(d)
         show(io, to_native(D, Val(names), d.vals))
     else
         print(io, "invalid parameters")
