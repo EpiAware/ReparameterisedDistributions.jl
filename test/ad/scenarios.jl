@@ -89,12 +89,16 @@ end
     )
     points = (
         [101.0, 0.005], [5.0, 0.5], [1000.0, 0.1], [300.0, 0.1], [150.0, 0.005],
-        [100.0, 1.0e-12], [1.0e16, 2.0], [0.01, 3.0], [-1.0, 0.5], [3.0, -0.5],
+        [100.0, 1.0e-12], [100.0, 0.9e-4], [100.0, 1.1e-4], [1.0e16, 2.0],
+        [0.01, 3.0], [-1.0, 0.5], [3.0, -0.5],
     )
     @testset "$(name)" for (name, f) in (
             ("logpdf", x -> sum(y -> ADFixtures.logpdf(by_a(x), y), counts)),
             ("dispersion", x -> ADFixtures.logpdf(by_k(x), 100)),
             ("loglikelihood", x -> ADFixtures.loglikelihood(by_a(x), counts)),
+            ("cdf", x -> sum(y -> ADFixtures.cdf(by_a(x), y), counts)),
+            ("logcdf", x -> ADFixtures.logcdf(by_a(x), 100)),
+            ("logccdf", x -> ADFixtures.logccdf(by_a(x), 100)),
             ("one parameter", x -> ADFixtures.logpdf(by_a((x[1], 0.3)), 100)),
         )
         for start in points

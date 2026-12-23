@@ -75,10 +75,9 @@ Asking for one raises.
 `Weibull(mean, sd)` has no exact closed form.
 Its gradient stays exact under automatic differentiation.
 
-`NegativeBinomial` computes `logpdf`, `pdf`, `loglikelihood`, `mean`, `var` and `rand` from the mean and overdispersion directly.
+`NegativeBinomial` computes its density, distribution function, moments and draws from the mean and overdispersion directly.
 They stay accurate as the overdispersion falls to zero, where the distribution is the Poisson.
-The other methods, such as `cdf` and `quantile`, use the native parameters.
-Those lose accuracy close to a Poisson, and raise an error once they cannot hold the distribution at all.
+`native` raises an error close to a Poisson, because the native parameters cannot hold the distribution there.
 
 A family is registered with two methods, documented in [Adding a reparameterisation](@ref adding-a-reparameterisation), with the reference in [Public API](@ref public-api).
 

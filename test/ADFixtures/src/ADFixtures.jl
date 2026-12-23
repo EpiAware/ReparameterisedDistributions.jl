@@ -19,7 +19,7 @@ module ADFixtures
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
     using Distributions: Beta, Exponential, Frechet, Gamma, InverseGaussian,
         LogNormal, NegativeBinomial, SkewNormal, Weibull, censored, logpdf, cdf,
-        loglikelihood, mean
+        logccdf, logcdf, loglikelihood, mean
     using ReparameterisedDistributions: reparameterise
 
     export scenarios, backends, broken_scenario_names,
@@ -83,6 +83,15 @@ module ADFixtures
             check_args = false
         )
         return sum(k -> logpdf(d, k), counts)
+    end
+
+    # Each tail, on both sides of the mean, and its log.
+    function _nbinom_tails(θ, counts)
+        d = reparameterise(
+            NegativeBinomial; mean = θ[1], overdispersion = θ[2],
+            check_args = false
+        )
+        return sum(k -> cdf(d, k) + logcdf(d, k) + logccdf(d, k), counts)
     end
 
     # The reciprocal convention. `θ = [dispersion, mean]`, the canonical (sorted)
@@ -213,6 +222,18 @@ module ADFixtures
             (
                 "NegativeBinomial(mean, overdispersion) loglik at a zero mean",
                 _nbinom_loglik, [0.0, 0.5], (Constant([0, 0]),),
+            ),
+            (
+                "NegativeBinomial(mean, overdispersion) tails", _nbinom_tails,
+                [10.0, 0.5], counts,
+            ),
+            (
+                "NegativeBinomial(mean, overdispersion) tails near Poisson",
+                _nbinom_tails, [10.0, 1.0e-8], counts,
+            ),
+            (
+                "NegativeBinomial(mean, overdispersion) tails at the Poisson",
+                _nbinom_tails, [10.0, 0.0], counts,
             ),
             (
                 "NegativeBinomial(dispersion, mean) loglik near Poisson",
