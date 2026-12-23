@@ -4,7 +4,7 @@
 
 ## Scope
 
-Describe what this extension adds, and what a reader needs to load to get it.
+It adds the root-find for conversions that have no closed form, such as `Weibull` by mean and standard deviation. Load Roots to use one of these. Without it, the conversion raises an error that asks for Roots.
 
 ## Public API
 
