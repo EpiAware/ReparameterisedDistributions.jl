@@ -294,6 +294,24 @@ function _negbin_loglik(y::Real, mean, a)
     end
     return _negbin_logpdf(y, mean, a, _stirling_error(a), T)
 end
+
+# The same for one count, with its derivatives by the mean and `a`. The reverse
+# rules use it, because Enzyme and Mooncake are slow on a choice of formula.
+function _negbin_loglik_grad(y::Real, mean, a)
+    T = _negbin_type(mean, a, typeof(y))
+    val = _negbin_loglik(y, mean, a)
+    isfinite(val) || return val, zero(T), zero(T)
+    if _far_from_poisson(y, mean, a)
+        r, m = inv(a), a * mean
+        by_m = (y - m * r) / (m * (1 + m))
+        by_r = (iszero(y) ? zero(r) : digamma(y + r) - digamma(r)) - log1p(m)
+        return val, T(a * by_m), T(mean * by_m - r^2 * by_r)
+    end
+    by_eta, by_a = _negbin_log_slopes(y, log(mean), a, _stirling_error_slope(a))
+    by_mean = iszero(y) ? -inv(1 + a * mean) : by_eta / mean
+    return val, T(by_mean), T(by_a)
+end
+
 function _negbin_loglik(y::AbstractArray, mean, a)
     T = _negbin_type(mean, a, eltype(y))
     (_valid_negbin(mean, a) && all(_is_count, y)) || return convert(T, -Inf)
