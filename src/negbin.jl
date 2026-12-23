@@ -280,7 +280,7 @@ end
 
 function _negbin_logpdf_gamma(y, (; r, start, zeros, each))
     iszero(y) && return zeros
-    return loggamma(y + r) - start - loggamma(oftype(primal(r), y + 1)) +
+    return loggamma(y + r) - start - loggamma(float(y) + 1) +
         zeros + y * each
 end
 
