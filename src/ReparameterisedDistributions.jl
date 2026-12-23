@@ -8,18 +8,14 @@ rather than by its native parameters.
 Distributions.jl parameterises each family by its native parameters: a `Gamma`
 by shape and scale, a `LogNormal` by the mean and standard deviation of its
 logarithm. A delay distribution, though, is elicited as a mean and a standard
-deviation, and a prior belongs on the mean. Such a prior cannot be expressed
-through a native leaf, because independent priors on shape and scale do not
-compose into a prior on the mean.
+deviation, and a prior belongs on the mean. Independent priors on shape and
+scale do not give a chosen prior on the mean.
 
-[`reparameterise`](@ref) returns a `Distribution` whose parameters *are* the
-moments. It evaluates and samples exactly as the native distribution does, so it
-can be used directly on the left of a `~`; it converts to the native family
-through an exact closed form; and it stays differentiable, so the moments can be
-sampled. [`native`](@ref) reaches the native distribution — and, through it,
-the native parameters — when the moments alone are not enough. [`rescale`](@ref)
-scales a registered moment while holding the others fixed, routing through the
-same closed form.
+[`reparameterise`](@ref) returns a `Distribution` whose parameters are the
+moments. It can be used on the right of a `~` in a probabilistic model, and it
+is differentiable, so the moments can be sampled. [`native`](@ref) gives the
+native distribution, and through it the native parameters. [`rescale`](@ref)
+scales one parameter and holds the others fixed.
 
 # Examples
 ```jldoctest

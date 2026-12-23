@@ -127,29 +127,11 @@ end
     using Distributions
     using ReparameterisedDistributions: to_native
 
-    # `test_reparameterisation` exists to catch two mistakes a valid point
-    # alone never reveals: a registration reachable only under the wrong
-    # (unsorted) name order, and a `to_native` whose return type admits
-    # `nothing` (the #86 defect). This checks the two predicates the
-    # helper itself uses to catch them (dispatch reachability via
-    # `which`, and `Nothing`-admission via `Base.return_types`), on a
-    # deliberately mis-registered pair, rather than running the full
-    # helper and inspecting whether it failed.
-    #
-    # Running the helper and catching its own `@test` failures was tried
-    # first, isolating them on a private `Test.DefaultTestSet` via
-    # `Test.push_testset`/`Test.pop_testset`. Those two are unexported
-    # internals, and Julia's `@testset` macro itself has no public way to
-    # ask "did this nested block fail" without them: a custom
-    # `AbstractTestSet` needs the very same internals to record itself
-    # into its parent (see `Test.finish`'s own docstring), and a nested,
-    # type-inheriting `@testset` (Julia always gives an untyped nested
-    # `@testset` its parent's type) means every `@test` inside
-    # `test_reparameterisation` would need that propagation to be
-    # visible at all. That approach broke under a Julia prerelease whose
-    # `Test` had renamed or dropped `push_testset`. Asserting the
-    # predicates directly needs nothing from `Test` beyond ordinary
-    # `@test`, so it cannot break the same way again.
+    # `test_reparameterisation` catches two mistakes that a valid point does not
+    # show: names registered in the wrong order, and a `to_native` that can
+    # return `nothing`. This runs its two checks on a pair with those mistakes.
+    # It does not run the helper itself, because catching a failed `@test` needs
+    # internals of `Test` that change between Julia versions.
 
     # Guard the guard: a pair already known to pass the suite should
     # pass both predicates directly, too.
@@ -196,9 +178,8 @@ end
     end
 
     # `Laplace(mean, var)` is not registered by this package either.
-    # `to_native` here is exactly the #86 shape: a branch that can return
-    # `nothing`, so its inferred return type is a `Union` even though this
-    # particular call (`var = 2.0 > 0`) never actually takes that branch.
+    # `to_native` here has a branch that can return `nothing`, so its inferred
+    # return type is a `Union`, although this call never takes that branch.
     function ReparameterisedDistributions.valid_moments(
             ::Type{Laplace}, ::Val{(:mean, :var)}, vals
         )

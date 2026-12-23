@@ -10,19 +10,14 @@
 | [![cov ForwardDiff](https://codecov.io/gh/EpiAware/ReparameterisedDistributions.jl/graph/badge.svg?flag=ad-forwarddiff)](https://app.codecov.io/gh/EpiAware/ReparameterisedDistributions.jl?flags%5B0%5D=ad-forwarddiff) | [![cov ReverseDiff](https://codecov.io/gh/EpiAware/ReparameterisedDistributions.jl/graph/badge.svg?flag=ad-reversediff)](https://app.codecov.io/gh/EpiAware/ReparameterisedDistributions.jl?flags%5B0%5D=ad-reversediff) | [![cov ReverseDiff compiled](https://codecov.io/gh/EpiAware/ReparameterisedDistributions.jl/graph/badge.svg?flag=ad-reversediff-compiled)](https://app.codecov.io/gh/EpiAware/ReparameterisedDistributions.jl?flags%5B0%5D=ad-reversediff-compiled) | [![cov Enzyme forward](https://codecov.io/gh/EpiAware/ReparameterisedDistributions.jl/graph/badge.svg?flag=ad-enzyme-forward)](https://app.codecov.io/gh/EpiAware/ReparameterisedDistributions.jl?flags%5B0%5D=ad-enzyme-forward) | [![cov Enzyme reverse](https://codecov.io/gh/EpiAware/ReparameterisedDistributions.jl/graph/badge.svg?flag=ad-enzyme-reverse)](https://app.codecov.io/gh/EpiAware/ReparameterisedDistributions.jl?flags%5B0%5D=ad-enzyme-reverse) | [![cov Mooncake reverse](https://codecov.io/gh/EpiAware/ReparameterisedDistributions.jl/graph/badge.svg?flag=ad-mooncake-reverse)](https://app.codecov.io/gh/EpiAware/ReparameterisedDistributions.jl?flags%5B0%5D=ad-mooncake-reverse) | [![cov Mooncake forward](https://codecov.io/gh/EpiAware/ReparameterisedDistributions.jl/graph/badge.svg?flag=ad-mooncake-forward)](https://app.codecov.io/gh/EpiAware/ReparameterisedDistributions.jl?flags%5B0%5D=ad-mooncake-forward) |
 <!-- badges:end -->
 
-*Parameter-convention switches for Distributions.jl.*
+Write a distribution in the parameters you think in, such as its mean and standard deviation.
 
 ## Why ReparameterisedDistributions?
 
-- A delay can be elicited as a mean and a standard deviation, but
-  Distributions.jl names each family by its native parameters, so those are
-  not the coordinates a model has to be written in.
-- Independent priors on a shape and a scale imply a prior on the mean that
-  was never chosen, and is usually not the one that was meant.
-- `reparameterise` makes the moments a distribution's parameters, so a prior
-  can be put on the mean directly.
-- The wrapper is an ordinary `Distribution` and stays differentiable, so the
-  moments can be sampled directly inside a model.
+- A delay can be elicited as a mean and a standard deviation, but Distributions.jl names each family by its native parameters, so those are not the coordinates a model has to be written in.
+- Independent priors on a shape and a scale imply a prior on the mean that was never chosen, and is usually not the one that was meant.
+- `reparameterise` makes the moments a distribution's parameters, so a prior can be put on the mean directly.
+- The wrapper is an ordinary `Distribution` and stays differentiable, so the moments can be sampled directly inside a model.
 
 ## Getting started
 

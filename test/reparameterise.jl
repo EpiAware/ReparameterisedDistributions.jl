@@ -174,10 +174,8 @@ end
     using Distributions
     using ReparameterisedDistributions: valid_moments
 
-    # #93: `mean` and `sd` both positive passes the old
-    # `mean > 0 && sd > 0` check, but `scale = sd^2 / mean` overflows and
-    # `shape = mean / scale` comes back `0.0`. `valid_moments` now rejects
-    # this point directly.
+    # Both are positive, but `scale = sd^2 / mean` overflows and
+    # `shape = mean / scale` is 0, so `valid_moments` rejects the point.
     overflowed = reparameterise(
         Gamma; mean = 1.0e150, sd = 1.0e200,
         check_args = false
@@ -213,11 +211,8 @@ end
 @testitem "loglikelihood: an invalid wrapper is guarded, not silently wrong" begin
     using Distributions
 
-    # #80: the batched `loglikelihood` used to call `loglikelihood(native(d),
-    # x)` with no guard at all, so an invalid `check_args = false` wrapper
-    # gave `-Inf` from scalar `logpdf` but a finite, wrong answer from the
-    # batched path. `loglikelihood` now checks `valid_moments` itself, the
-    # same way `logpdf` and `pdf` do, rather than delegating to `native`.
+    # A negative sd gives the same native distribution as a positive one, so
+    # without its own check `loglikelihood` would be finite and wrong.
     bad = reparameterise(LogNormal; mean = 8.0, sd = -1.0, check_args = false)
     obs = [7.5, 8.0, 9.0]
 
@@ -323,14 +318,8 @@ end
 @testitem "reparameterise: construction is fully inferred" begin
     using Distributions, Test
 
-    # #45: `_build` used to take `names` as a bare tuple and call `Val(names)`
-    # on it internally, which cannot be inferred concretely from a runtime
-    # argument — `reparameterise`'s own return type came back with free
-    # `names`/`N`/`T` type parameters for any call the compiler did not fully
-    # constant-fold. `names` now arrives as a `Val` at the API boundary
-    # instead, so the whole `Reparameterised{...}` type is inferred, which
-    # matters most exactly where constant folding cannot be relied on: inside
-    # an AD tape.
+    # The names are type parameters of the result, so they must be inferred even
+    # where the compiler cannot fold constants, as inside an AD tape.
     @noinline build(m::Float64, s::Float64) = reparameterise(
         LogNormal; mean = m, sd = s
     )
