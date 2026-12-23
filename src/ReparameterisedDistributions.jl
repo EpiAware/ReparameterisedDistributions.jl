@@ -41,7 +41,7 @@ using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
 # The Weibull numeric conversion's own mathematics (src/families.jl):
 # already in this package's dependency closure through Distributions, so
 # this costs no new install and no new transitive package.
-using SpecialFunctions: digamma, loggamma, zeta
+using SpecialFunctions: digamma, loggamma
 
 # AD-safe density/CDF hooks and backend-aware primal unwrapping (which also
 # ensures EpiAwareADTools' Enzyme extension is loaded alongside this package).
