@@ -44,11 +44,11 @@ end
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
-# Regression check for second-order differentiation through the Weibull numeric
-# path under `EnzymeRules.inactive` (`ReparameterisedDistributionsEnzymeExt`).
-# Forward-over-forward Enzyme now computes the exact Hessian; reverse-mode
-# Enzyme still hits an upstream `EnzymeInternalError`. Covers both modes in one
-# item so either per-backend CI job (`enzyme_forward`/`enzyme_reverse`) runs it.
+# Second-order Enzyme through the Weibull root-find, which
+# `ReparameterisedDistributionsEnzymeExt` keeps out of differentiation. Reverse
+# mode is right through `loglikelihood`, which converts once, and fails for a
+# sum of log densities, which convert one at a time. Both modes are in one item
+# so that either Enzyme job runs it.
 #
 # Deliberately NOT testing the Mooncake side here or anywhere else in
 # this package: `SecondOrder(AutoForwardDiff(), AutoMooncake())` over
@@ -69,7 +69,13 @@ end
     H_fwd = DifferentiationInterface.hessian(f, fwd, θ)
     @test H_fwd ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
     rev = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
-    @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
+    g(θ) = ADFixtures._weibull_meansd_loglikelihood(θ, ADFixtures._OBS)
+    H_rev = DifferentiationInterface.hessian(g, rev, θ)
+    @test H_rev ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
+    # An error, or sometimes a wrong matrix.
+    @test_broken isapprox(
+        DifferentiationInterface.hessian(f, rev, θ), H_ref; rtol = 1.0e-6
+    )
 end
 
 # A GLM whose sparse X depends on a parameter: Enzyme reverse mode cannot add

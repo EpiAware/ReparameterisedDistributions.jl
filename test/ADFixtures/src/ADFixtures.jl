@@ -247,6 +247,15 @@ module ADFixtures
         return sum(x -> logpdf(d, x), obs)
     end
 
+    # Converts to the native Weibull once, not once per observation. The Hessian
+    # test uses it.
+    function _weibull_meansd_loglikelihood(θ, obs)
+        d = reparameterise(
+            Weibull; mean = θ[1], sd = θ[2], check_args = false
+        )
+        return loglikelihood(d, obs)
+    end
+
     function _gamma_meansd_cdf(θ, obs)
         d = reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false)
         return sum(x -> cdf(d, x), obs)
