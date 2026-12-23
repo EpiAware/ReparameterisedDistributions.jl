@@ -9,10 +9,11 @@ Roots = "f2b01f46-fcfa-551c-844a-d8ac1e96c665"
 
 [sources]
 ADFixtures = {path = "../test/ADFixtures"}
+EpiAwarePackageTools = {rev = "43dd5ea7923df7d62a46c454f5115eef3b0e62bd", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 ReparameterisedDistributions = {path = ".."}
 
 [compat]
 BenchmarkTools = "1"
 Distributions = "0.25"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"
 Roots = "2.2, 3"

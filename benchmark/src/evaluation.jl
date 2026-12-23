@@ -23,6 +23,7 @@ let
         (NegativeBinomial, (mean = 10.0, overdispersion = 0.1), counts),
         (NegativeBinomial, (dispersion = 2.0, mean = 10.0), counts),
         (Exponential, (rate = 0.5,), reals),
+        (Exponential, (mean = 2.0,), reals),
         (
             SkewNormal,
             (centre = 8.0, mass_below_centre = 0.3, scale = 2.0), reals,

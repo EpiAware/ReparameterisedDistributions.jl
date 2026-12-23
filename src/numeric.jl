@@ -35,7 +35,7 @@
 # plain `Float64`/`Float32` solves unchanged and nested `Dual`/tracked values
 # reduced to a primal scalar before entering `Roots.A42`.
 
-@doc raw"
+@doc raw"""
 
 Solve a family's own moment equation for a scalar `s`, exactly and
 differentiably, regardless of which solver backend runs the root-find.
@@ -91,8 +91,19 @@ true
 
 # See also
 - [`to_native`](@ref): the conversion a numeric family calls this from.
-"
+"""
 function solve_moment(
+        ::Type{D}, ::Val{names}, residual::R, deriv::G,
+        bracket::B, vals
+    ) where {D, names, R, G, B}
+    # One step for ReverseDiff (see negbin.jl), because a compiled tape would
+    # otherwise keep the root of the point it was recorded at.
+    return _one_step(vals) do v
+        _solve_moment(D, Val(names), residual, deriv, bracket, v)
+    end
+end
+
+function _solve_moment(
         ::Type{D}, ::Val{names}, residual::R, deriv::G,
         bracket::B, vals
     ) where {D, names, R, G, B}

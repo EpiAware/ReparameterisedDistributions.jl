@@ -24,9 +24,10 @@
         (Gamma, (:mean, :shape), (8.0, 3.0), ((8.0, -3.0), (-8.0, 3.0))),
         (Gamma, (:rate, :shape), (0.5, 2.0), ((-0.5, 2.0), (0.5, -2.0))),
         (Exponential, (:rate,), (0.5,), ((-0.5,), (0.0,))),
+        (Exponential, (:mean,), (2.0,), ((-2.0,), (0.0,))),
         (
             NegativeBinomial, (:mean, :overdispersion), (10.0, 0.1),
-            ((10.0, 0.0), (-10.0, 0.1)),
+            ((10.0, -0.1), (-10.0, 0.1)),
         ),
         (
             NegativeBinomial, (:dispersion, :mean), (2.0, 10.0),
@@ -52,7 +53,7 @@
 
     # Guard the guard: one case per registered pair, so a family added
     # without a case here fails this count rather than going unchecked.
-    @test length(cases) == 16
+    @test length(cases) == 17
 
     for (D, names, vals, invalid) in cases
         test_reparameterisation(D, names, vals; invalid = invalid)
@@ -214,5 +215,57 @@ end
         msg = sprint(showerror, e)
         @test occursin("Test", msg)
         @test occursin("ReparameterisedDistributionsTestExt", msg)
+    end
+end
+
+@testitem "A family registered by its sd can be given its variance" begin
+    using ReparameterisedDistributions, Distributions
+
+    function ReparameterisedDistributions.valid_moments(
+            ::Type{Logistic}, ::Val{(:mean, :sd)}, vals
+        )
+        return last(vals) > 0
+    end
+    function ReparameterisedDistributions.to_native(
+            ::Type{Logistic}, ::Val{(:mean, :sd)}, vals
+        )
+        mean, sd = vals
+        return Logistic(mean, sd * sqrt(3) / pi; check_args = false)
+    end
+
+    d = reparameterise(Logistic; mean = 1.0, var = 4.0)
+    @test mean(d) ≈ 1
+    @test var(d) ≈ 4
+    @test_throws DomainError reparameterise(Logistic; mean = 1.0, var = -4.0)
+    bad = reparameterise(Logistic; mean = 1.0, var = -4.0, check_args = false)
+    @test logpdf(bad, 1.0) == -Inf
+end
+
+@testitem "An unregistered name lists the ones that exist" begin
+    using ReparameterisedDistributions, Distributions
+    @test_throws "given by mean, or by rate" reparameterise(
+        Exponential; std = 8.0
+    )
+    @test_throws "mean and shape, or by mean and var" reparameterise(
+        Gamma; mean = 8.0, std = 3.0
+    )
+    # Its density needs no conversion, so it once built this without an error.
+    @test_throws "or by mean and overdispersion" reparameterise(
+        NegativeBinomial; mean = 8.0, var = 30.0
+    )
+    @test_throws "the family has none" reparameterise(Rayleigh; mean = 1.0)
+    @test_throws "by mean and sd (or var) is" reparameterise(
+        Rayleigh; mean = 1.0, var = 4.0
+    )
+end
+
+@testitem "A truncated, censored or shifted template is refused" begin
+    using ReparameterisedDistributions, Distributions
+    shifted(d; upper) = upper + 2 * d
+    for cut in (truncated, censored, shifted)
+        template = cut(Gamma(2.0, 1.0); upper = 10.0)
+        @test_throws "reparameterise the distribution first" reparameterise(
+            template; mean = 8.0, sd = 2.0
+        )
     end
 end

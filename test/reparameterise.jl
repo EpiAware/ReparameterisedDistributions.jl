@@ -107,7 +107,9 @@ end
 @testitem "reparameterise: rejects an unregistered parameterisation" begin
     using Distributions
 
-    @test_throws ArgumentError reparameterise(LogNormal; shape = 2.0, rate = 1.0)
+    @test_throws ArgumentError reparameterise(
+        LogNormal; shape = 2.0, rate = 1.0
+    )
     @test_throws ArgumentError reparameterise(LogNormal)
 end
 
@@ -136,11 +138,13 @@ end
                 LogNormal; mean = 8.0, sd = -1.0,
                 check_args = false
             ),
-            reparameterise(LogNormal; mean = -8.0, sd = 2.0, check_args = false),
+            reparameterise(
+                LogNormal; mean = -8.0, sd = 2.0, check_args = false
+            ),
             reparameterise(Gamma; mean = 8.0, sd = -1.0, check_args = false),
             reparameterise(Gamma; mean = 8.0, shape = -1.0, check_args = false),
             reparameterise(
-                NegativeBinomial; mean = 10.0, overdispersion = 0.0,
+                NegativeBinomial; mean = 10.0, overdispersion = -0.1,
                 check_args = false
             ),
             reparameterise(
@@ -372,14 +376,18 @@ end
     for θ in ([-1.0, 2.0], [Inf, 2.0])
         g_cdf = ForwardDiff.gradient(
             p -> cdf(
-                reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                reparameterise(
+                    LogNormal; mean = p[1], sd = p[2], check_args = false
+                ),
                 5.0
             ),
             θ
         )
         g_logcdf = ForwardDiff.gradient(
             p -> logcdf(
-                reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                reparameterise(
+                    LogNormal; mean = p[1], sd = p[2], check_args = false
+                ),
                 5.0
             ),
             θ
@@ -387,7 +395,9 @@ end
         g_cens = ForwardDiff.gradient(
             p -> logpdf(
                 censored(
-                    reparameterise(LogNormal; mean = p[1], sd = p[2], check_args = false),
+                    reparameterise(
+                        LogNormal; mean = p[1], sd = p[2], check_args = false
+                    ),
                     5.0, Inf
                 ),
                 5.0
@@ -404,7 +414,10 @@ end
     using Distributions, ForwardDiff
 
     g_gamma = ForwardDiff.gradient(
-        p -> cdf(reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false), 5.0),
+        p -> cdf(
+            reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false),
+            5.0
+        ),
         [8.0, 3.0]
     )
     @test all(isfinite, g_gamma)
@@ -414,7 +427,9 @@ end
         p -> sum(
             x -> logpdf(
                 censored(
-                    reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false),
+                    reparameterise(
+                        Gamma; mean = p[1], sd = p[2], check_args = false
+                    ),
                     5.0, 11.0
                 ),
                 x
@@ -427,7 +442,10 @@ end
     @test all(!=(0), g_cens)
 
     g_beta = ForwardDiff.gradient(
-        p -> logccdf(reparameterise(Beta; mean = p[1], sd = p[2], check_args = false), 0.35),
+        p -> logccdf(
+            reparameterise(Beta; mean = p[1], sd = p[2], check_args = false),
+            0.35
+        ),
         [0.3, 0.1]
     )
     @test all(isfinite, g_beta)
@@ -447,9 +465,14 @@ end
     @test d_plain == reparameterise(Gamma; mean = 8.0, sd = 3.0)
     @test params(d_plain) === (8.0, 3.0)
 
-    nested_mean = ForwardDiff.Dual(ForwardDiff.Dual(8.0, 1.0), ForwardDiff.Dual(0.0, 0.0))
-    nested_sd = ForwardDiff.Dual(ForwardDiff.Dual(3.0, 0.0), ForwardDiff.Dual(1.0, 0.0))
-    @test primal_dist(reparameterise(Gamma; mean = nested_mean, sd = nested_sd)) === d_plain
+    nested_mean = ForwardDiff.Dual(
+        ForwardDiff.Dual(8.0, 1.0), ForwardDiff.Dual(0.0, 0.0)
+    )
+    nested_sd = ForwardDiff.Dual(
+        ForwardDiff.Dual(3.0, 0.0), ForwardDiff.Dual(1.0, 0.0)
+    )
+    d_nested = reparameterise(Gamma; mean = nested_mean, sd = nested_sd)
+    @test primal_dist(d_nested) === d_plain
 
     d_f32 = reparameterise(LogNormal; mean = 8.0f0, sd = 2.0f0)
     @test primal_dist(d_f32) === d_f32
@@ -459,4 +482,39 @@ end
         sd = ForwardDiff.Dual(2.0, 0.0), check_args = false
     )
     @test params(primal_dist(d_invalid)) === (-1.0, 2.0)
+end
+
+# ForwardDiff breaks a tie by the derivative, so the checks must not compare its
+# numbers directly.
+@testitem "Validity at exactly zero does not depend on the derivative" begin
+    using ReparameterisedDistributions, Distributions, ForwardDiff
+    cases = (
+        (LogNormal, (; mean = 8.0, sd = 0.0)),
+        (Gamma, (; mean = 0.0, shape = 2.0)),
+        (Gamma, (; rate = 0.0, shape = 2.0)),
+        (Exponential, (; rate = 0.0)),
+        (SkewNormal, (; centre = 0.0, mass_below_centre = 0.0, scale = 1.0)),
+    )
+    for (D, vals) in cases, slope in (-1.0, 1.0)
+        at(t) = map(v -> iszero(v) ? slope * t : one(t) * v, vals)
+        f(t) = logpdf(reparameterise(D; at(t)..., check_args = false), 0.7)
+        out = ForwardDiff.derivative!(
+            ForwardDiff.DiffResults.DiffResult(0.0, 0.0), f, 0.0
+        )
+        @test ForwardDiff.DiffResults.value(out) == -Inf
+        @test ForwardDiff.DiffResults.derivative(out) == 0
+        @test_throws DomainError ForwardDiff.derivative(0.0) do t
+            logpdf(reparameterise(D; at(t)...), 0.7)
+        end
+    end
+    # No overdispersion is valid: it is the Poisson.
+    for slope in (-1.0, 1.0)
+        f(t) = logpdf(
+            reparameterise(
+                NegativeBinomial; mean = 5.0, overdispersion = slope * t
+            ), 3
+        )
+        # d/da at a = 0 is ((y - mean)^2 - y) / 2.
+        @test ForwardDiff.derivative(f, 0.0) ≈ slope * 0.5
+    end
 end

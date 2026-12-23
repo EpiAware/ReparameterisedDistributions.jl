@@ -1,4 +1,4 @@
-@doc raw"
+@doc raw"""
 
 Supertype for a distribution that stands in for a native family under a
 different parameterisation.
@@ -12,7 +12,7 @@ so a wrapper around a discrete family stays discrete.
 # See also
 - [`reparameterise`](@ref): the public constructor.
 - [`Reparameterised`](@ref): the concrete wrapper.
-"
+"""
 abstract type AbstractReparameterisedDistribution{
     F <: VariateForm,
     S <: ValueSupport,

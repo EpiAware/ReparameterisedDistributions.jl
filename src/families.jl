@@ -3,6 +3,19 @@
 # at every call site before `to_native` runs, so an invalid point yields
 # `-Inf` rather than an error raised mid-gradient.
 
+# Any family registered by mean and standard deviation, given the variance
+# instead. The check goes through the standard deviation too, and only for a
+# positive variance, so `sqrt` never sees a negative one.
+function to_native(::Type{D}, ::Val{(:mean, :var)}, vals) where {D}
+    mean, var = vals
+    return to_native(D, Val((:mean, :sd)), (mean, sqrt(var)))
+end
+
+function valid_moments(::Type{D}, ::Val{(:mean, :var)}, vals) where {D}
+    mean, var = vals
+    return var > 0 && valid_moments(D, Val((:mean, :sd)), (mean, sqrt(var)))
+end
+
 # LogNormal by the mean and standard deviation of the distribution itself,
 # rather than of its logarithm. Inverting the log-normal moments,
 #   mean = exp(mu + sigma^2 / 2),  var = mean^2 * (exp(sigma^2) - 1)
@@ -25,24 +38,6 @@ function valid_moments(::Type{LogNormal}, ::Val{(:mean, :sd)}, vals)
         isfinite((sd / mean)^2)
 end
 
-# The same, given the variance instead of the standard deviation.
-function to_native(::Type{LogNormal}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(LogNormal, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-# Every `(mean, var)` predicate checks `var > 0` then delegates to the
-# `(mean, sd)` predicate at `sqrt(var)` (short-circuited, so `sqrt` never
-# sees a negative input), rather than restating the condition in variance
-# coordinates, which can disagree with `sqrt(var)^2` in the last bit.
-function valid_moments(::Type{LogNormal}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        LogNormal, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
-end
-
 # Gamma by mean and standard deviation. A Gamma(shape, scale) has
 #   mean = shape * scale,  var = shape * scale^2
 # so scale = var / mean and shape = mean / scale = mean^2 / var.
@@ -62,19 +57,6 @@ function valid_moments(::Type{Gamma}, ::Val{(:mean, :sd)}, vals)
     (isfinite(scale) && scale > 0) || return false
     shape = mean / scale
     return isfinite(shape) && shape > 0
-end
-
-function to_native(::Type{Gamma}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(Gamma, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-function valid_moments(::Type{Gamma}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        Gamma, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
 end
 
 # Gamma by mean and shape: the shape is native, so only the scale is
@@ -107,20 +89,38 @@ function to_native(
     )
     mean, a = vals
     p = 1 / (1 + a * mean)
-    return NegativeBinomial(1 / a, p; check_args = false)
+    return _native_negbin(1 / a, p, mean)
 end
 
-# `a = 0` is the Poisson limit, not a NegativeBinomial: `r = 1 / a`
-# diverges, so it is rejected alongside `a < 0`. `isfinite(1 / a)` also
-# catches `a` small enough to underflow the division without being
-# exactly zero (measured: `a = 1e-320` gives `r = Inf`).
+# `p` is rounded, so the native mean is off by up to about `r * eps`. That grows
+# without limit close to a Poisson, so past `r * eps = sqrt(eps)` this raises
+# instead of giving a wrong law. At a mean of 0, `p` is exactly 1 and nothing is
+# lost. The density does not come through here (see negbin.jl).
+function _native_negbin(r, p, mean)
+    _native_holds(primal(r), primal(mean)) || _throw_near_poisson(r, mean)
+    return NegativeBinomial(r, p; check_args = false)
+end
+function _native_holds(r, mean)
+    return r * sqrt(eps(typeof(r))) <= 1 || (iszero(mean) && isfinite(r))
+end
+@noinline function _throw_near_poisson(r, mean)
+    throw(
+        DomainError(
+            (; mean, dispersion = r),
+            "this NegativeBinomial is too close to a Poisson for its native " *
+                "parameters; use the reparameterised distribution itself, " *
+                "whose density, cdf, quantile, moments and draws still work"
+        )
+    )
+end
+
+# `a = 0` is the Poisson limit, and a mean of 0 puts all the mass at 0.
 function valid_moments(
         ::Type{NegativeBinomial},
         ::Val{(:mean, :overdispersion)}, vals
     )
     mean, a = vals
-    return isfinite(mean) && isfinite(a) && mean > 0 && a > 0 &&
-        isfinite(1 / a)
+    return isfinite(mean) && isfinite(a) && mean >= 0 && a >= 0
 end
 
 # NegativeBinomial by mean and dispersion, the reciprocal of overdispersion:
@@ -136,7 +136,7 @@ function to_native(
     )
     dispersion, mean = vals
     p = dispersion / (dispersion + mean)
-    return NegativeBinomial(dispersion, p; check_args = false)
+    return _native_negbin(dispersion, p, mean)
 end
 
 function valid_moments(
@@ -144,8 +144,17 @@ function valid_moments(
         ::Val{(:dispersion, :mean)}, vals
     )
     dispersion, mean = vals
-    return isfinite(dispersion) && isfinite(mean) && dispersion > 0 &&
-        mean > 0
+    return isfinite(mean) && mean >= 0 && dispersion > 0 &&
+        isfinite(1 / dispersion)
+end
+
+# Exponential by mean, which is its native scale.
+function to_native(::Type{Exponential}, ::Val{(:mean,)}, vals)
+    return Exponential(only(vals); check_args = false)
+end
+
+function valid_moments(::Type{Exponential}, ::Val{(:mean,)}, vals)
+    return isfinite(only(vals)) && only(vals) > 0
 end
 
 # Exponential by rate: the native `Exponential(θ)` takes the scale, so
@@ -228,19 +237,6 @@ function valid_moments(::Type{Beta}, ::Val{(:mean, :sd)}, vals)
     return isfinite(nu) && nu > 0
 end
 
-function to_native(::Type{Beta}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(Beta, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-function valid_moments(::Type{Beta}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        Beta, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
-end
-
 # InverseGaussian by mean and standard deviation. The native
 # `InverseGaussian(mu, lambda)` already takes the mean as `mu`, so only the
 # shape needs inverting: mean = mu, var = mu^3 / lambda gives
@@ -258,19 +254,6 @@ function valid_moments(::Type{InverseGaussian}, ::Val{(:mean, :sd)}, vals)
     (mean > 0 && sd > 0) || return false
     lambda = mean^3 / sd^2
     return isfinite(lambda) && lambda > 0
-end
-
-function to_native(::Type{InverseGaussian}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(InverseGaussian, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-function valid_moments(::Type{InverseGaussian}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        InverseGaussian, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
 end
 
 # Weibull by mean and standard deviation. Unlike every family above, this has
@@ -356,17 +339,4 @@ function to_native(::Type{Weibull}, ::Val{(:mean, :sd)}, vals)
     )
     u = exp(-s)
     return Weibull(exp(s), mean * exp(-loggamma(1 + u)); check_args = false)
-end
-
-function to_native(::Type{Weibull}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return to_native(Weibull, Val((:mean, :sd)), (mean, sqrt(var)))
-end
-
-function valid_moments(::Type{Weibull}, ::Val{(:mean, :var)}, vals)
-    mean, var = vals
-    return var > 0 && valid_moments(
-        Weibull, Val((:mean, :sd)),
-        (mean, sqrt(var))
-    )
 end
