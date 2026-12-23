@@ -576,23 +576,30 @@ function _truncation(
     ) where {D, names}
     l, rest = _split(lower, args)
     u, vals = _split(upper, rest)
-    _valid(D, Val(names), vals) || return _whole(eltype(args))
-    d = _reparameterised(D, names, vals)
-    # A bound at or past the edge of the support cuts nothing off. It is dropped
-    # because the log of a probability of 0 has no finite derivative.
-    cuts_low = l !== nothing && primal(l) > primal(minimum(d))
-    cuts_high = u !== nothing && primal(u) < primal(maximum(d))
-    return cuts_low ? (cuts_high ? _cut(d, l, u) : _cut(d, l, nothing)) :
-        (cuts_high ? _cut(d, nothing, u) : _whole(eltype(args)))
+    # At invalid parameters nothing is cut off (see above).
+    T = eltype(args)
+    _valid(D, Val(names), vals) || return _interval(T(-Inf), zero(T), zero(T))
+    # The NegativeBinomial has its own cdfs, which need no conversion.
+    law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
+        to_native(D, Val(names), vals)
+    # Nor does a bound at or past the edge of the support cut anything off. It
+    # is dropped because the log of a probability of 0 has no finite derivative.
+    cuts_low = l !== nothing && primal(l) > primal(minimum(law))
+    cuts_high = u !== nothing && primal(u) < primal(maximum(law))
+    below = cuts_low ? T(_log_below(law, l)) : T(-Inf)
+    upto = cuts_high ? T(logcdf_ad_safe(law, u)) : zero(T)
+    between = cuts_low ?
+        (cuts_high ? logsubexp(below, upto) : log1mexp(below)) : upto
+    return _interval(below, upto, between)
 end
 
-_whole(::Type{T}) where {T} = (T(-Inf), zero(T), one(T), one(T), zero(T))
-
-# From the method Distributions has for any distribution.
-function _cut(d, l::L, u::U) where {L, U}
-    t = invoke(truncated, Tuple{UnivariateDistribution, L, U}, d, l, u)
-    return (t.loglcdf, t.lcdf, t.ucdf, t.tp, t.logtp)
+function _interval(below, upto, between)
+    return below, exp(below), exp(upto), exp(between), between
 end
+
+# log P(X < l).
+_log_below(d::ContinuousUnivariateDistribution, l) = logcdf_ad_safe(d, l)
+_log_below(d, l) = logsubexp(logcdf_ad_safe(d, l), logpdf(d, l))
 
 # Scoring many observations converts the parameters once. The Distributions
 # methods convert them again for each observation.
