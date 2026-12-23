@@ -171,7 +171,7 @@ function _need_names(::Type{D}, names, o::NamedTuple) where {D}
 end
 
 _overdispersion(o::NamedTuple{(:overdispersion,)}) = o.overdispersion
-_overdispersion(o::NamedTuple{(:dispersion,)}) = _inv_dispersion(o.dispersion)
+_overdispersion(o::NamedTuple{(:dispersion,)}) = inv(o.dispersion)
 
 # Whether the other parameters are valid. A reparameterised family judges them
 # together with the mean, so it accepts any here.

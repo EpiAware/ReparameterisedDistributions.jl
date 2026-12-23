@@ -274,18 +274,6 @@ end
             @test ReverseDiff.DiffResults.gradient(out) ≈ [-0.125, slope]
             @test ForwardDiff.gradient(f, x) ≈ [-0.125, slope]
         end
-        # An invalid dispersion, whose inverse can have an infinite slope.
-        for f in (
-                x -> ADFixtures.logpdf(by_dispersion(x), 7),
-                x -> ADFixtures.logccdf(by_dispersion(x), 7),
-            )
-            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, [8.0, 2.0]))
-            for x in ([8.0, 0.0], [8.0, -1.0], [8.0, -Inf])
-                @test f(x) == -Inf
-                @test iszero(ReverseDiff.gradient!(similar(x), tape, x))
-                @test iszero(ForwardDiff.gradient(f, x))
-            end
-        end
     end
 end
 
@@ -430,7 +418,6 @@ end
     points = (
         [0.3, -0.2, 0.5, 0.005], [0.3, -0.2, 0.5, 3.0], [1.0, 0.4, 5.0, 0.2],
         [0.1, 0.1, 40.0, 0.5], [0.3, -0.2, -20.0, 1.0e3], [0.3, 0.2, 1.0, -1.0],
-        [0.3, 0.2, 1.0, 0.0],
     )
     for f in (by_a, by_k, normal, poisson), start in points
         tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))

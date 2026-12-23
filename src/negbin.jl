@@ -221,7 +221,7 @@ function _mean_overdispersion(
         d::Reparameterised{NegativeBinomial, (:dispersion, :mean)}
     )
     dispersion, mean = d.vals
-    return mean, _inv_dispersion(dispersion)
+    return mean, inv(dispersion)
 end
 
 # The density holds where the native parameters do not, so building one does not
@@ -240,14 +240,6 @@ _one_step(f::F, x, y) where {F} = f(x, y)
 _nonnegative(x) = isfinite(primal(x)) && primal(x) >= 0
 _positive(x) = isfinite(primal(x)) && primal(x) > 0
 _valid_negbin(mean, a) = _nonnegative(mean) && _nonnegative(a)
-
-# The overdispersion for a dispersion, or Inf, which is invalid, for one that is
-# not positive. The slope of the inverse at 0 is infinite, and would turn the
-# slope of 0 at an invalid point into NaN.
-_inv_dispersion(dispersion) = _one_step(_inv_positive, (dispersion,))
-function _inv_positive((x,))
-    return primal(x) > 0 ? inv(x) : oftype(inv(x), Inf)
-end
 
 # The type of the result, which an integer count leaves as the parameters'.
 _negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)
@@ -353,52 +345,31 @@ for (f, lower, small, large) in (
 end
 
 # The native quantile where the native parameters hold the law. Closer to a
-# Poisson, a search on the cdf, or on the ccdf for a small upper tail.
+# Poisson, a search on the cdf from the Poisson's quantile, widened to match the
+# variance.
 function quantile(d::_NegBinWrapper, q::Real)
-    _near_poisson(d) || return quantile(native(d), q)
+    _valid(d) || native(d)
     0 <= q < 1 || throw(DomainError(q, "the quantile needs 0 <= q < 1"))
-    return _first_count(k -> cdf(d, k) >= q, d, p -> quantile(p, q))
-end
-function cquantile(d::_NegBinWrapper, q::Real)
-    _near_poisson(d) || return cquantile(native(d), q)
-    0 < q <= 1 || throw(DomainError(q, "the cquantile needs 0 < q <= 1"))
-    return _first_count(k -> ccdf(d, k) <= q, d, p -> cquantile(p, q))
-end
-function invlogccdf(d::_NegBinWrapper, lq::Real)
-    _near_poisson(d) || return invlogccdf(native(d), lq)
-    -Inf < lq <= 0 || throw(DomainError(lq, "invlogccdf needs -Inf < lq <= 0"))
-    return _first_count(k -> logccdf(d, k) <= lq, d, p -> invlogccdf(p, lq))
-end
-
-# Whether the native parameters cannot hold the law. Invalid ones go to
-# `native`, which raises.
-function _near_poisson(d::_NegBinWrapper)
     mean, a = map(primal, _mean_overdispersion(d))
-    return _valid(d) && !_native_holds(inv(a), mean)
-end
-
-# The first count that `reached` holds for, searched for from the `start` of the
-# Poisson, widened to match the variance.
-function _first_count(reached, d::_NegBinWrapper, start)
-    mean, a = map(primal, _mean_overdispersion(d))
-    x = mean + (start(Poisson(mean)) - mean) * sqrt(1 + a * mean)
+    _native_holds(inv(a), mean) && return quantile(native(d), q)
+    x = mean + (quantile(Poisson(mean), q) - mean) * sqrt(1 + a * mean)
     high = max(round(Int, x), 0)
     step = 1
-    while !reached(high)
+    while cdf(d, high) < q
         high += step
         step *= 2
     end
     low = high
     step = 1
-    while low >= 0 && reached(low)
+    while low >= 0 && cdf(d, low) >= q
         low -= step
         step *= 2
     end
-    # Reached at `high` and not at `low`, which can be the -1 below every count.
+    # cdf(low) < q <= cdf(high), with everything below 0 having no probability.
     low = max(low, -1)
     while high - low > 1
         mid = (low + high) ÷ 2
-        reached(mid) ? (high = mid) : (low = mid)
+        cdf(d, mid) < q ? (low = mid) : (high = mid)
     end
     return high
 end

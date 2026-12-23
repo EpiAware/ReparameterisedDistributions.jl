@@ -518,14 +518,6 @@ function logdiffcdf(
 end
 
 quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
-# The Distributions fallbacks for these go through `1 - q`, which loses a small
-# upper tail. So does its own `cquantile` for the InverseGaussian, but not its
-# `invlogccdf`.
-function cquantile(d::Reparameterised, q::Real)
-    primal(q) > 1 && throw(DomainError(q, "cquantile needs 0 <= q <= 1"))
-    return invlogccdf(d, log(q))
-end
-invlogccdf(d::Reparameterised, lq::Real) = invlogccdf(native(d), lq)
 
 mean(d::Reparameterised) = mean(native(d))
 var(d::Reparameterised) = var(native(d))
