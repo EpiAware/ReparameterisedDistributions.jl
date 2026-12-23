@@ -464,7 +464,7 @@ params(d::Reparameterised) = d.vals
 Base.minimum(d::Reparameterised) = minimum(native(d))
 Base.maximum(d::Reparameterised) = maximum(native(d))
 # These have the same support at any parameters, so they need no conversion and
-# answer at invalid ones too. EpiAwareADTools asks for it at each evaluation.
+# answer at invalid ones too.
 const _FixedSupport = Union{
     Beta, Exponential, Gamma, InverseGaussian, LogNormal, SkewNormal, Weibull,
 }
@@ -639,9 +639,8 @@ function loglikelihood(
     return total
 end
 
-# The family and the names are type parameters, which the generic method cannot
-# rebuild. EpiAwareADTools uses this to strip AD wrappers and to rebuild a law
-# on each replay of a ReverseDiff tape, so invalid values have to pass through.
+# Invalid values pass through unchecked, as a sampler can propose them. `g` may
+# return different number types, which are promoted to one.
 function map_params(g::G, d::Reparameterised{D, names}) where {G, D, names}
     return _reparameterised(D, names, promote(map(g, d.vals)...))
 end

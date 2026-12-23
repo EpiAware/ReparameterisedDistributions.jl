@@ -441,7 +441,7 @@ end
     @test all(!=(0), g_beta)
 end
 
-@testitem "EpiAwareADTools.primal_distribution strips AD wrappers cleanly" begin
+@testitem "primal_distribution strips AD wrappers through map_params" begin
     using Distributions, ForwardDiff
     using EpiAwareADTools: primal_distribution as primal_dist
 
@@ -500,6 +500,10 @@ end
     @test seen == collect(params(d))
     @test (@inferred map_params(x -> 2x, d)) ==
         reparameterise(Gamma; mean = 16.0, sd = 6.0)
+    # Mixed number types are promoted to one.
+    mixed = map_params(x -> x == 3 ? big(x) : x, d)
+    @test eltype(params(mixed)) == BigFloat
+    @test params(mixed) == params(d)
     # A sampler can propose invalid values, which must not raise.
     @test params(map_params(-, d)) == (-8.0, -3.0)
     for cut in (truncated, censored)

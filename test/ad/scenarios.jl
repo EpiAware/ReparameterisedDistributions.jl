@@ -566,8 +566,7 @@ end
     using ReparameterisedDistributions: Distributions, reparameterise
     using EpiAwareADTools: forward_differentiated, logpdf_ad_safe
     using .Distributions
-    # As a delay or a sum of delays is scored, by rebuilding the law with
-    # `map_params` on each replay.
+    # This rebuilds the law with `map_params` on each replay.
     total(d, x) = sum(xi -> logpdf_ad_safe(d, xi), x)
     rebuilt(d, x) = forward_differentiated(total, d, (x, x + 1.0))
     cases = (
