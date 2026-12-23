@@ -254,11 +254,15 @@ end
         NegativeBinomial; mean = 8.0, var = 30.0
     )
     @test_throws "the family has none" reparameterise(Rayleigh; mean = 1.0)
+    @test_throws "by mean and sd (or var) is" reparameterise(
+        Rayleigh; mean = 1.0, var = 4.0
+    )
 end
 
-@testitem "A truncated or censored template is refused" begin
+@testitem "A truncated, censored or shifted template is refused" begin
     using ReparameterisedDistributions, Distributions
-    for cut in (truncated, censored)
+    shifted(d; upper) = upper - 2 * d
+    for cut in (truncated, censored, shifted)
         template = cut(Gamma(2.0, 1.0); upper = 10.0)
         @test_throws "reparameterise the distribution first" reparameterise(
             template; mean = 8.0, sd = 2.0

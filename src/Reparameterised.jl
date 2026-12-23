@@ -113,12 +113,14 @@ function reparameterise(
 end
 
 function reparameterise(
-        ::Union{Truncated, Distributions.Censored}; kwargs...
+        ::Union{
+            Truncated, Distributions.Censored, Distributions.AffineDistribution,
+        }; kwargs...
     )
     throw(
         ArgumentError(
-            "reparameterise the distribution first, and truncate or censor " *
-                "the result, e.g. " *
+            "reparameterise the distribution first, and truncate, censor, " *
+                "shift or scale the result, e.g. " *
                 "truncated(reparameterise(Gamma; mean = 8.0, sd = 2.0); " *
                 "upper = 10.0)"
         )
@@ -440,9 +442,11 @@ julia> (nd isa LogNormal, round.(params(nd); digits = 4))
 "
 function to_native(::Type{D}, ::Val{names}, vals) where {D, names}
     known = map(_listed, _registered(D))
+    # A variance is looked up as its standard deviation.
+    asked = _listed(names) * (names == (:mean, :sd) ? " (or var)" : "")
     throw(
         ArgumentError(
-            "no reparameterisation of $(D) by $(_listed(names)) is " *
+            "no reparameterisation of $(D) by $(asked) is " *
                 "registered; " * (
                 isempty(known) ? "the family has none" :
                     "the family can be given by " * join(known, ", or by ")
