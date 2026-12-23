@@ -193,7 +193,10 @@ function _negbin_tail(y, mean, a, ::Type{T}) where {T}
     start = _stirling_error(a)
     log_pdf(y) = _negbin_logpdf(y, mean, a, start, T)
     m = a * mean
-    below = y < mean || y < 1 || y < 0.03 * m
+    # Up to 4 standard deviations above the mean the upper tail is not small
+    # either, and for a small count the sum below is quicker than its fraction.
+    near = y <= 100 && (y - mean)^2 <= 16 * mean * (1 + m)
+    below = y < mean || y < 1 || y < 0.03 * m || near
     if below
         log_p = m <= 1 || y <= 100 ? log_pdf(y) + log(_sum_below(y, mean, a)) :
             log_pdf(y + 1) + log(_fraction_below(y, mean, a))
