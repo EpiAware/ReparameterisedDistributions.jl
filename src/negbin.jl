@@ -19,11 +19,21 @@ function _log1p_ratio(u)
     return oftype(u, series)
 end
 
-# ((1 + u) * log1p(u) - u) / u^2 for abs(u) <= 0.1, from the series of log1p in
-# s = u / (2 + u).
+# log1p(u) = 2s + 2s^3 * _log1p_series(s) at s = u / (2 + u), for abs(u) <= 0.1.
+function _log1p_series(s)
+    return evalpoly(s * s, (1 / 3, 1 / 5, 1 / 7, 1 / 9, 1 / 11, 1 / 13))
+end
+
+# (u - log1p(u)) / u^2 for abs(u) <= 0.1.
+function _log1p_loss_ratio(u)
+    s = u / (2 + u)
+    return oftype(u, (1 - 2 * s * _log1p_series(s) / (2 + u)) / (2 + u))
+end
+
+# ((1 + u) * log1p(u) - u) / u^2 for abs(u) <= 0.1.
 function _deviance_ratio(u)
     s = u / (2 + u)
-    series = evalpoly(s * s, (1 / 3, 1 / 5, 1 / 7, 1 / 9, 1 / 11, 1 / 13))
+    series = _log1p_series(s)
     return oftype(u, (1 + 2 * (1 + u) * s * series / (2 + u)) / (2 + u))
 end
 
@@ -41,6 +51,18 @@ function _stirling_error(z)
         )
     )
     return oftype(z, z * series)
+end
+
+# Its derivative.
+function _stirling_error_slope(z)
+    if z > 0.1
+        x = inv(z)
+        return oftype(z, (log(x) - digamma(x) - z / 2) * x^2)
+    end
+    series = evalpoly(
+        z * z, (1 / 12, -1 / 120, 1 / 252, -1 / 240, 1 / 132, -691 / 32760)
+    )
+    return oftype(z, series)
 end
 
 # The part of the log-density that depends on neither parameter:

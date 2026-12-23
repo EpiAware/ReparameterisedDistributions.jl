@@ -289,9 +289,15 @@ end
 
 # --- Log-likelihood kernels -------------------------------------------------
 
+# Each fused kernel is a plain function of the observations, the linear
+# predictor and the family's other parameter, and has a `_grad` companion that
+# returns the log-density with its derivatives in one pass. The AD extensions
+# turn the companions into rules, so reverse mode never differentiates
+# `loggamma` or `digamma` itself; forward mode differentiates the kernel.
+
 # A non-finite answer of the kernels' own type, for an invalid point.
-function _neg_inf(y, eta, o)
-    T = promote_type(float(eltype(y)), eltype(eta), map(typeof, values(o))...)
+function _neg_inf(y, eta, pars...)
+    T = promote_type(float(eltype(y)), eltype(eta), map(typeof, pars)...)
     return convert(T, -Inf)
 end
 
@@ -304,47 +310,73 @@ _valid_mean(::Type, mu) = true
 
 # Any family and link: the sum of each observation's log-density.
 function _glm_loglik(::Type{D}, link, y, eta, o) where {D}
-    acc = zero(_neg_inf(y, eta, o))
+    acc = zero(_neg_inf(y, eta, values(o)...))
     for i in eachindex(y, eta)
         mu = _linkinv(link, eta[i])
-        _valid_mean(D, mu) || return _neg_inf(y, eta, o)
+        _valid_mean(D, mu) || return _neg_inf(y, eta, values(o)...)
         acc += logpdf(_observation(D, mu, o), y[i])
     end
     return acc
 end
 
+function _glm_loglik(::Type{<:Poisson}, ::typeof(log), y, eta, o)
+    return _poisson_log(y, eta)
+end
+function _glm_loglik(::Type{<:NegativeBinomial}, ::typeof(log), y, eta, o)
+    return _negbin_log(y, eta, _overdispersion(o))
+end
+function _glm_loglik(::Type{<:Normal}, ::typeof(identity), y, eta, o)
+    return _normal_id(y, eta, o.sd)
+end
+function _glm_loglik(::Type{<:Bernoulli}, ::typeof(logit), y, eta, o)
+    return _bernoulli_logit(y, eta)
+end
+
 # `y * eta`, with `0 * -Inf` as the limit `0`: a zero count at a zero mean.
 _y_eta(y, eta) = iszero(y) ? zero(y * eta) : y * eta
 
-# An infinite mean has no finite log-density.
-_infinite(eta) = any(==(Inf), eta)
+# Counts with no infinite mean, which has no finite log-density.
+_valid_counts(y, eta) = all(_is_count, y) && !any(==(Inf), eta)
 
 # Poisson, log link: y * eta - exp(eta) - log(y!).
-function _glm_loglik(::Type{<:Poisson}, ::typeof(log), y, eta, o)
-    (all(_is_count, y) && !_infinite(eta)) || return _neg_inf(y, eta, o)
-    acc = zero(_neg_inf(y, eta, o))
+function _poisson_log(y, eta)
+    _valid_counts(y, eta) || return _neg_inf(y, eta)
+    acc = zero(_neg_inf(y, eta))
     for i in eachindex(y, eta)
         acc += _y_eta(y[i], eta[i]) - exp(eta[i]) - loggamma(y[i] + 1)
     end
     return acc
 end
 
+# d/d eta = y - exp(eta).
+function _poisson_log_grad(y, eta)
+    acc = zero(_neg_inf(y, eta))
+    g = zeros(typeof(acc), length(eta))
+    _valid_counts(y, eta) || return _neg_inf(y, eta), g
+    for (k, i) in enumerate(eachindex(y, eta))
+        mu = exp(eta[i])
+        acc += _y_eta(y[i], eta[i]) - mu - loggamma(y[i] + 1)
+        g[k] = y[i] - mu
+    end
+    return acc, g
+end
+
 # NegativeBinomial, log link: the density in src/negbin.jl, which is the Poisson
 # one at no overdispersion. Past eta = 34 it works from eta, not from exp(eta),
 # which may overflow.
+_large_eta(eta, a) = eta > 34 && a > exp(-eta)
+
 function _negbin_log_term(y, eta, a, start)
-    if eta > 34 && a > exp(-eta)
-        return _negbin_logpdf_large(y, eta, a, start)
-    end
+    _large_eta(eta, a) && return _negbin_logpdf_large(y, eta, a, start)
     mean = exp(eta)
     isfinite(mean) || return oftype(a * mean, -Inf)
     return _negbin_logpdf(y, mean, a, start)
 end
-function _glm_loglik(::Type{<:NegativeBinomial}, ::typeof(log), y, eta, o)
-    _valid_others(NegativeBinomial, o) || return _neg_inf(y, eta, o)
-    (all(_is_count, y) && !_infinite(eta)) || return _neg_inf(y, eta, o)
-    acc = zero(_neg_inf(y, eta, o))
-    a = _overdispersion(o)
+
+function _negbin_log(y, eta, a)
+    (isfinite(a) && a >= 0 && _valid_counts(y, eta)) ||
+        return _neg_inf(y, eta, a)
+    acc = zero(_neg_inf(y, eta, a))
     start = _stirling_error(a)
     for i in eachindex(y, eta)
         acc += _negbin_log_term(y[i], eta[i], a, start)
@@ -352,17 +384,73 @@ function _glm_loglik(::Type{<:NegativeBinomial}, ::typeof(log), y, eta, o)
     return acc
 end
 
-# Normal, identity link: -log(2 pi) / 2 - log(sd) - (y - eta)^2 / (2 sd^2).
-function _glm_loglik(::Type{<:Normal}, ::typeof(identity), y, eta, o)
-    sd = o.sd
-    _valid_others(Normal, o) || return _neg_inf(y, eta, o)
-    acc = zero(_neg_inf(y, eta, o))
-    log_norm = log(2 * oftype(float(sd), pi)) / 2 + log(sd)
-    for i in eachindex(y, eta)
-        acc += -log_norm - (y[i] - eta[i])^2 / (2 * sd^2)
+# The derivatives of `_negbin_log_term` with respect to eta and `a`, given
+# `_stirling_error_slope(a)`. The one for eta is
+# g = (y - mean) / (1 + a * mean), and the deviance contributes
+# (v - log(1 + v)) / a^2 at v = a * g to the other.
+function _negbin_log_slopes(y, eta, a, start_slope)
+    large = _large_eta(eta, a)
+    mean, inv_mean = exp(eta), exp(-eta)
+    g = large ? (y * inv_mean - 1) / (inv_mean + a) :
+        (y - mean) / (1 + a * mean)
+    v = a * g
+    t = 1 + a * y
+    if abs(v) < 0.1
+        deviance = g^2 * _log1p_loss_ratio(v)
+    else
+        # Near v = -1, from 1 + v = (1 + a * y) / (1 + a * mean).
+        l = v > -0.5 ? log1p(v) :
+            log(t) - (large ? eta + log(a + inv_mean) : log1p(a * mean))
+        deviance = (v - l) / a^2
     end
-    return acc
+    rest = _stirling_error_slope(a / t) / t^2 - start_slope - y / (2t)
+    return g, deviance + rest
 end
+
+function _negbin_log_grad(y, eta, a)
+    acc = zero(_neg_inf(y, eta, a))
+    g = zeros(typeof(acc), length(eta))
+    g_a = zero(acc)
+    (isfinite(a) && a >= 0 && _valid_counts(y, eta)) ||
+        return _neg_inf(y, eta, a), g, g_a
+    start, start_slope = _stirling_error(a), _stirling_error_slope(a)
+    for (k, i) in enumerate(eachindex(y, eta))
+        acc += _negbin_log_term(y[i], eta[i], a, start)
+        g[k], d_a = _negbin_log_slopes(y[i], eta[i], a, start_slope)
+        g_a += d_a
+    end
+    return acc, g, g_a
+end
+
+# Normal, identity link: -n * (log(2 pi) / 2 + log(sd)) - ss / (2 sd^2), with
+# ss the sum of squared residuals.
+function _normal_id(y, eta, sd)
+    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd)
+    ss = zero(_neg_inf(y, eta, sd))
+    @simd for i in eachindex(y, eta)
+        ss += abs2(y[i] - eta[i])
+    end
+    return -length(y) * (log(2 * oftype(float(sd), pi)) / 2 + log(sd)) -
+        ss / (2 * sd^2)
+end
+
+# d/d eta = (y - eta) / sd^2 = -d/d y, and d/d sd = -n / sd + ss / sd^3.
+function _normal_id_grad(y, eta, sd)
+    T = typeof(_neg_inf(y, eta, sd))
+    g = zeros(T, length(eta))
+    (isfinite(sd) && sd > 0) || return _neg_inf(y, eta, sd), g, -g, zero(T)
+    ss = zero(T)
+    for (k, i) in enumerate(eachindex(y, eta))
+        r = y[i] - eta[i]
+        ss += r^2
+        g[k] = r / sd^2
+    end
+    n = length(y)
+    val = -n * (log(2 * oftype(float(sd), pi)) / 2 + log(sd)) - ss / (2 * sd^2)
+    return val, g, -g, -n / sd + ss / sd^3
+end
+
+_binary(y) = y == 0 || y == 1
 
 # Bernoulli, logit link: y * eta - log(1 + exp(eta)). At an infinite eta that is
 # Inf - Inf, so the equal form -log(1 + exp(-eta)) for a 1 gives the limit.
@@ -371,11 +459,23 @@ function _bernoulli_term(y, eta)
     return y * eta - log1pexp(eta)
 end
 
-function _glm_loglik(::Type{<:Bernoulli}, ::typeof(logit), y, eta, o)
-    all(v -> v == 0 || v == 1, y) || return _neg_inf(y, eta, o)
-    acc = zero(_neg_inf(y, eta, o))
+function _bernoulli_logit(y, eta)
+    all(_binary, y) || return _neg_inf(y, eta)
+    acc = zero(_neg_inf(y, eta))
     for i in eachindex(y, eta)
         acc += _bernoulli_term(y[i], eta[i])
     end
     return acc
+end
+
+# d/d eta = y - logistic(eta).
+function _bernoulli_logit_grad(y, eta)
+    acc = zero(_neg_inf(y, eta))
+    g = zeros(typeof(acc), length(eta))
+    all(_binary, y) || return _neg_inf(y, eta), g
+    for (k, i) in enumerate(eachindex(y, eta))
+        acc += _bernoulli_term(y[i], eta[i])
+        g[k] = y[i] - logistic(eta[i])
+    end
+    return acc, g
 end

@@ -138,6 +138,49 @@ end
         "GLMDistribution{Poisson}(n = 30, p = 3, link = log)"
 end
 
+@testitem "GLM fused kernels stay finite at extreme eta" setup = [GLMData] begin
+    # The per-observation laws round the mean to 0 or 1 here, where
+    # Distributions gives -Inf; the fused kernels work on eta directly.
+    X1 = ones(2, 1)
+    @test logpdf(GLMDistribution(Bernoulli, X1, [40.0]), [0, 1]) ≈ -40.0
+    @test logpdf(GLMDistribution(Bernoulli, X1, [-40.0]), [1, 0]) ≈ -40.0
+    nb = GLMDistribution(NegativeBinomial, X1, [-40.0]; dispersion = 2.0)
+    @test isfinite(logpdf(nb, [0, 1]))
+end
+
+@testitem "GLM kernel derivatives match ForwardDiff" setup = [GLMData] begin
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: _poisson_log, _poisson_log_grad,
+        _negbin_log, _negbin_log_grad, _bernoulli_logit, _bernoulli_logit_grad
+    y = [0, 1, 3, 10, 100, 5000, 2, 0]
+    for eta in (
+            [-20.0, 0.0, 1.5, 2.0, 5.0, 9.0, 0.7, 3.0],
+            [-300.0, 33.9, 34.1, 80.0, 300.0, 800.0, 8.0, 40.0],
+        )
+        for a in [0.0; 10.0 .^ (-20:4); 0.099; 0.101]
+            iszero(a) && maximum(eta) > 700 && continue
+            f(p) = _negbin_log(y, p[2:end], p[1])
+            ref = ForwardDiff.gradient(f, [a; eta])
+            value, g, g_a = _negbin_log_grad(y, eta, a)
+            @test value ≈ f([a; eta])
+            @test g ≈ ref[2:end]
+            @test g_a ≈ ref[1]
+        end
+        # exp(eta) overflows for a Poisson past 709.
+        e = min.(eta, 700.0)
+        value, g = _poisson_log_grad(y, e)
+        @test value ≈ _poisson_log(y, e)
+        @test g ≈ ForwardDiff.gradient(e -> _poisson_log(y, e), e)
+        value, g = _bernoulli_logit_grad(min.(y, 1), eta)
+        @test value ≈ _bernoulli_logit(min.(y, 1), eta)
+        @test g ≈
+            ForwardDiff.gradient(e -> _bernoulli_logit(min.(y, 1), e), eta)
+    end
+    # Invalid points have no gradient.
+    @test _negbin_log_grad([1], [0.0], -1.0) == (-Inf, [0.0], 0.0)
+    @test _poisson_log_grad([1], [Inf]) == (-Inf, [0.0])
+end
+
 @testitem "GLM wrong-length y" setup = [GLMData] begin
     d = GLMDistribution(Poisson, X, beta)
     err = try
