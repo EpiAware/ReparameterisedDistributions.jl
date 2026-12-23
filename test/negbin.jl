@@ -64,6 +64,24 @@ end
     end
 end
 
+@testitem "NegativeBinomial does not jump where its formula changes" setup = [
+    NegBinExact,
+] begin
+    # The formula changes at an overdispersion of 1e-4 and at a count of 1e6.
+    below = prevfloat(1.0e-4)
+    for m in (0.3, 10.0, 500.0, 1.0e6), y in (0, 3, 12, 480, 1_000_000)
+        f(p) = logpdf(by_a(p[1], p[2]), y)
+        left, right = f([m, below]), f([m, 1.0e-4])
+        @test left ≈ right rtol = 1.0e-9 atol = 1.0e-9
+        slopes = map(a -> ForwardDiff.gradient(f, [m, a]), (below, 1.0e-4))
+        @test slopes[1] ≈ slopes[2] rtol = 1.0e-6 atol = 1.0e-6
+    end
+    # The formulas agree at the largest count that uses the faster one.
+    d = by_a(1.0e6, 0.01)
+    ratio(y) = logpdf(d, y + 1) - logpdf(d, y)
+    @test ratio(1_000_000) ≈ ratio(999_999) atol = 1.0e-7
+end
+
 @testitem "NegativeBinomial in Float32 at a large count" setup = [
     NegBinExact,
 ] begin
