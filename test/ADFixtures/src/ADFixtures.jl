@@ -17,10 +17,12 @@ module ADFixtures
     using DifferentiationInterface: DifferentiationInterface, Constant
     import DifferentiationInterfaceTest as DIT
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
-    using Distributions: Beta, Exponential, Frechet, Gamma, InverseGaussian,
-        LogNormal, NegativeBinomial, SkewNormal, Weibull, censored, logpdf, cdf,
-        logccdf, logcdf, loglikelihood, mean
-    using ReparameterisedDistributions: reparameterise
+    using Distributions: Bernoulli, Beta, Exponential, Frechet, Gamma,
+        InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
+        SkewNormal, Weibull, censored, logpdf, cdf, logccdf, logcdf,
+        loglikelihood, mean
+    using ReparameterisedDistributions: GLMDistribution, reparameterise
+    using SparseArrays: sparse
 
     export scenarios, backends, broken_scenario_names,
         backend_broken_scenarios, backend_skip_scenarios
@@ -38,6 +40,49 @@ module ADFixtures
 
     # Counts, for the discrete family.
     const _COUNTS = [3, 8, 12, 5, 21]
+
+    # Covariates and observations for the GLM scenarios, with
+    # `θ = [beta..., intercept, other parameter]`.
+    const _GLM_X = [0.5 -1.0; -0.3 0.4; 1.2 0.1; 0.0 -0.6; -0.8 0.9]
+    const _GLM_COUNTS = [3, 1, 6, 2, 0]
+    const _GLM_BINARY = [1, 0, 1, 1, 0]
+    const _GLM_REALS = [0.7, -0.4, 1.9, 0.2, -1.1]
+    const _GLM_POSITIVE = [1.2, 0.6, 3.4, 0.9, 0.3]
+
+    function _glm(D, X, θ; kw...)
+        return GLMDistribution(D, X, θ[1:2]; intercept = θ[3], kw...)
+    end
+
+    _glm_poisson(θ, X, y) = logpdf(_glm(Poisson, X, θ), y)
+    const _GLM_OFFSET = [0.1, -0.2, 0.0, 0.3, -0.1]
+    # Covariates that depend on a parameter: the second column of X is scaled
+    # by θ[4], so the gradient must reach X itself.
+    function _glm_poisson_active_x(θ, X, y)
+        d = GLMDistribution(
+            Poisson, X .* [1.0 θ[4]], θ[1:2]; intercept = θ[3]
+        )
+        return logpdf(d, y)
+    end
+    function _glm_poisson_offset(θ, X, y, offset)
+        return logpdf(_glm(Poisson, X, θ; offset), y)
+    end
+    function _glm_negbin(θ, X, y)
+        return logpdf(_glm(NegativeBinomial, X, θ; dispersion = θ[4]), y)
+    end
+    # By overdispersion and without an intercept.
+    function _glm_negbin_overdispersion(θ, X, y)
+        d = GLMDistribution(
+            NegativeBinomial, X, θ[1:2]; overdispersion = θ[3],
+            check_args = false
+        )
+        return logpdf(d, y)
+    end
+    _glm_normal(θ, X, y) = logpdf(_glm(Normal, X, θ; sd = θ[4]), y)
+    _glm_bernoulli(θ, X, y) = logpdf(_glm(Bernoulli, X, θ), y)
+    # A family with no fused kernel, through its `(mean, shape)` registration.
+    function _glm_gamma(θ, X, y)
+        return logpdf(_glm(Gamma, X, θ; link = log, shape = θ[4]), y)
+    end
 
     # Proportions, for Beta: its support is (0, 1), so `_OBS` does not fit.
     const _PROPS = [0.12, 0.35, 0.28, 0.41, 0.19]
@@ -291,6 +336,57 @@ module ADFixtures
             (
                 "Distributions.Frechet mean (gamma rule)", _frechet_mean,
                 [4.5], (Constant(1.0),),
+            ),
+            (
+                "GLM Poisson log loglik", _glm_poisson, [0.3, -0.2, 0.5],
+                (Constant(_GLM_X), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM Poisson log loglik with offset", _glm_poisson_offset,
+                [0.3, -0.2, 0.5],
+                (
+                    Constant(_GLM_X), Constant(_GLM_COUNTS),
+                    Constant(_GLM_OFFSET),
+                ),
+            ),
+            (
+                "GLM Poisson log loglik with sparse X", _glm_poisson,
+                [0.3, -0.2, 0.5],
+                (Constant(sparse(_GLM_X)), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM Poisson log loglik with X depending on a parameter",
+                _glm_poisson_active_x, [0.3, -0.2, 0.5, 1.5],
+                (Constant(_GLM_X), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM NegativeBinomial log loglik", _glm_negbin,
+                [0.3, -0.2, 0.5, 3.0],
+                (Constant(_GLM_X), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM NegativeBinomial log loglik near Poisson",
+                _glm_negbin_overdispersion, [0.3, -0.2, 1.0e-8],
+                (Constant(_GLM_X), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM NegativeBinomial log loglik at the Poisson",
+                _glm_negbin_overdispersion, [0.3, -0.2, 0.0],
+                (Constant(_GLM_X), Constant(_GLM_COUNTS)),
+            ),
+            (
+                "GLM Normal identity loglik", _glm_normal,
+                [0.3, -0.2, 0.5, 0.8],
+                (Constant(_GLM_X), Constant(_GLM_REALS)),
+            ),
+            (
+                "GLM Bernoulli logit loglik", _glm_bernoulli, [0.3, -0.2, 0.5],
+                (Constant(_GLM_X), Constant(_GLM_BINARY)),
+            ),
+            (
+                "GLM Gamma log loglik (generic path)", _glm_gamma,
+                [0.3, -0.2, 0.5, 2.0],
+                (Constant(_GLM_X), Constant(_GLM_POSITIVE)),
             ),
         )
 

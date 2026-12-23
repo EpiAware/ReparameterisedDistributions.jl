@@ -20,7 +20,9 @@ const QA_CONFIG = (
     # non-publicly. Tuple of Symbols, e.g. (:_internal_helper,). Package
     # extensions are handled automatically (#189), so their import lists do not
     # need listing here.
-    ei_ignore = (),
+    # `_logpdf` and `_rand!` are the methods Distributions.jl documents for a
+    # new multivariate distribution, which `GLMDistribution` implements.
+    ei_ignore = (:_logpdf, :_rand!),
 
     # Docstring `crossref_ignore`: upstream names docstrings link to via
     # `[`name`](@ref)`, e.g. (:pdf, :cdf, :logpdf).
