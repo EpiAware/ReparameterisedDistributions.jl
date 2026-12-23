@@ -499,6 +499,30 @@ logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
 ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
 logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
+# log P(y < X <= x), from the upper tail when both points are above the mean. The
+# Distributions method always uses the lower one, whose logs are both 0 far up.
+function logdiffcdf(
+        d::Reparameterised{D, names}, x::Real, y::Real
+    ) where {D, names}
+    primal(x) < primal(y) && throw(ArgumentError("requires x >= y."))
+    return _one_step(promote(y, d.vals...), x) do args, high
+        low, vals = first(args), Base.tail(args)
+        T = promote_type(eltype(args), typeof(float(high)))
+        _valid(D, Val(names), vals) || return T(-Inf)
+        # The NegativeBinomial has its own cdfs, which need no conversion.
+        law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
+            to_native(D, Val(names), vals)
+        upper = primal(low) > primal(mean(law))
+        big = upper ? logccdf_ad_safe(law, low) : logcdf_ad_safe(law, high)
+        small = upper ? logccdf_ad_safe(law, high) : logcdf_ad_safe(law, low)
+        # The two are equal when nothing lies between the points.
+        primal(small) < primal(big) || return T(-Inf)
+        # Nothing lies beyond the second point, and -Inf has no slope.
+        primal(small) == -Inf && return convert(T, big)
+        return convert(T, big + log1mexp(small - big))
+    end
+end
+
 quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
 
 mean(d::Reparameterised) = mean(native(d))

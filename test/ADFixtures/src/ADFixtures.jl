@@ -20,7 +20,7 @@ module ADFixtures
     using Distributions: Bernoulli, Beta, Exponential, Frechet, Gamma,
         InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
         SkewNormal, Weibull, censored, logpdf, cdf, logccdf, logcdf,
-        loglikelihood, mean
+        logdiffcdf, loglikelihood, mean
     using ReparameterisedDistributions: GLMDistribution, reparameterise
     using SparseArrays: sparse
 
@@ -111,6 +111,15 @@ module ADFixtures
             LogNormal; mean = θ[1], sd = θ[2], check_args = false
         )
         return sum(x -> cdf(d, x), obs)
+    end
+
+    function _gamma_tail(θ, obs)
+        d = reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false)
+        return sum(x -> logccdf(d, x), obs)
+    end
+    function _gamma_interval(θ, obs)
+        d = reparameterise(Gamma; mean = θ[1], sd = θ[2], check_args = false)
+        return sum(x -> logdiffcdf(d, x + 1, x), obs)
     end
 
     function _gamma_meansd_loglik(θ, obs)
@@ -361,6 +370,15 @@ module ADFixtures
             ),
             ("Gamma(mean, sd) cdf", _gamma_meansd_cdf, [8.0, 3.0], reals),
             ("Beta(mean, sd) cdf", _beta_meansd_cdf, [0.3, 0.1], props),
+            # Far in the upper tail, where the cdf rounds to 1.
+            (
+                "Gamma(mean, sd) logccdf in the far tail", _gamma_tail,
+                [8.0, 2.0], (Constant([40.0, 90.0]),),
+            ),
+            (
+                "Gamma(mean, sd) logdiffcdf in the far tail", _gamma_interval,
+                [8.0, 2.0], (Constant([40.0, 90.0]),),
+            ),
             (
                 "censored(Gamma(mean, sd)) loglik", _gamma_censored_loglik,
                 [8.0, 3.0], reals,
