@@ -44,14 +44,11 @@ end
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
-# Regression check for second-order differentiation through the Weibull numeric
-# path under `EnzymeRules.inactive` (`ReparameterisedDistributionsEnzymeExt`).
-# Forward-over-forward Enzyme computes the exact Hessian. Reverse-mode Enzyme
-# does too through `loglikelihood`, which converts to the native Weibull once.
-# Summing per-observation `logpdf` calls re-runs the conversion (and its
-# root-find) once per observation, and there reverse-mode Enzyme still hits an
-# upstream `EnzymeInternalError`. Covers both modes in one item so either
-# per-backend CI job (`enzyme_forward`/`enzyme_reverse`) runs it.
+# Second-order Enzyme through the Weibull root-find, which
+# `ReparameterisedDistributionsEnzymeExt` keeps out of differentiation. Reverse
+# mode is right through `loglikelihood`, which converts once, and fails for a
+# sum of log densities, which convert one at a time. Both modes are in one item
+# so that either Enzyme job runs it.
 #
 # Deliberately NOT testing the Mooncake side here or anywhere else in
 # this package: `SecondOrder(AutoForwardDiff(), AutoMooncake())` over
@@ -75,8 +72,7 @@ end
     g(θ) = ADFixtures._weibull_meansd_loglikelihood(θ, ADFixtures._OBS)
     H_rev = DifferentiationInterface.hessian(g, rev, θ)
     @test H_rev ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
-    # Compared with the right answer, because Enzyme can also return a wrong
-    # matrix here without an error.
+    # An error, or sometimes a wrong matrix.
     @test_broken isapprox(
         DifferentiationInterface.hessian(f, rev, θ), H_ref; rtol = 1.0e-6
     )

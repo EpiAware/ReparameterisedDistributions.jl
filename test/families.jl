@@ -486,13 +486,10 @@ end
     # catch it, because the outer return type is still concrete, so this checks
     # the return type of every registered `to_native`.
     #
-    # The 3-arg fallback's signature is a `UnionAll` over its `D` and
-    # `names`, so it is skipped; every registered pair has a concrete
-    # signature. Shared between `to_native` and `valid_moments`, whose
-    # fallbacks have the identical shape, so it also extracts the registered
-    # pairs below. The family and names are read by dispatch rather than by
-    # field access, since the kind of `Type{D}` differs between Julia
-    # versions.
+    # A signature with a `where` is not one registered pair, so it is skipped,
+    # and the number of them is checked below. The family and names are read by
+    # dispatch, because on Julia 1.14 `Type{LogNormal}` is no longer a
+    # `DataType` to filter on.
     _family(::Type{Type{D}}) where {D} = D
     _family(_) = nothing
     _names(::Type{Val{names}}) where {names} = names
@@ -512,6 +509,11 @@ end
     end
 
     registered = _registered_pairs(RD.to_native)
+
+    # Only the fallback and the method for a variance have a `where`.
+    for f in (RD.to_native, RD.valid_moments)
+        @test count(m -> m.module === RD && m.sig isa UnionAll, methods(f)) == 2
+    end
 
     # Guard the guard: if the extraction above silently matched nothing, the
     # loop below would pass vacuously.
