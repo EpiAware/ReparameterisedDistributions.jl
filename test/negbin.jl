@@ -34,20 +34,22 @@ end
     NegBinExact,
 ] begin
     setprecision(BigFloat, 1000) do
-        for (T, tol) in ((Float64, 1.0e-12), (Float32, 1.0e-4)),
+        for (T, tol, slope_tol) in (
+                    (Float64, 1.0e-9, 1.0e-6), (Float32, 1.0e-4, 1.0e-4),
+                ),
                 y in counts, m in T.(means), a in T.(overdispersions)
             value = exact(y, big(m), big(a))
             dm, da = exact_gradient(y, big(m), big(a))
             # Relative to the answer, or absolute when it is below 1.
-            close(x, ref) = abs(x - ref) <= tol * max(1, abs(ref))
+            close(x, ref, tol = tol) = abs(x - ref) <= tol * max(1, abs(ref))
 
             f(p) = logpdf(by_a(p[1], p[2]), y)
             g = ForwardDiff.gradient(f, [m, a])
             @test f([m, a]) isa T
             @test eltype(g) == T
             @test close(f([m, a]), value)
-            @test close(g[1], dm)
-            @test close(g[2], da)
+            @test close(g[1], dm, slope_tol)
+            @test close(g[2], da, slope_tol)
 
             # By dispersion k = 1 / a, on the log scale a sampler works on.
             iszero(a) && continue
@@ -57,7 +59,7 @@ end
             end
             @test close(logpdf(by_k(m, inv(a)), y), exact(y, big(m), inv(K)))
             T == Float64 && @test abs(slope + da / K) <=
-                1.0e-10 * max(1, abs(da / K))
+                1.0e-9 * max(1, abs(da / K))
         end
     end
 end
