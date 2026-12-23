@@ -37,8 +37,10 @@ pages = [
         "Public API" => "lib/public.md",
         "Internal API" => "lib/internals.md",
         "Extensions" => [
+            "ChainRulesCore" => "extensions/chain-rules-core.md",
             "Enzyme" => "extensions/enzyme.md",
             "Mooncake" => "extensions/mooncake.md",
+            "ReverseDiff" => "extensions/reverse-diff.md",
             "Roots" => "extensions/roots.md",
             "Test" => "extensions/test.md",
         ],

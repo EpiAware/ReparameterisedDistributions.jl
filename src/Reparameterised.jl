@@ -241,15 +241,20 @@ function _build(
     pvals = promote(map(float, cvals)...)
     d = _reparameterised(D, cnames, pvals)
     if check_args
-        valid_moments(D, Val(cnames), pvals) || throw(
+        _valid(D, Val(cnames), pvals) || throw(
             DomainError(
                 pvals,
                 "invalid $(collect(cnames)) for $(D)"
             )
         )
-        _check_native(to_native(D, Val(cnames), pvals))
+        _check_conversion(D, Val(cnames), pvals)
     end
     return d
+end
+
+# A family whose density does not use the native distribution can skip this.
+function _check_conversion(::Type{D}, names::Val, vals) where {D}
+    return _check_native(to_native(D, names, vals))
 end
 
 # The docstring below must stay immediately adjacent to the function it
@@ -315,6 +320,15 @@ false
 """
 valid_moments(::Type{D}, ::Val{names}, vals) where {D, names} = true
 
+# `valid_moments` on plain numbers. ForwardDiff breaks a tie by the derivative,
+# so for its numbers `x > 0` can hold, and `x >= 0` fail, at exactly zero.
+function _valid(::Type{D}, names::Val, vals) where {D}
+    return valid_moments(D, names, map(primal, vals))::Bool
+end
+function _valid(d::Reparameterised{D, names}) where {D, names}
+    return _valid(D, Val(names), d.vals)
+end
+
 # Force the native conversion through the family's own argument checks once,
 # at construction. `to_native` itself builds with `check_args = false` so it
 # stays branch-free and differentiable on the hot path; this catches a class
@@ -329,8 +343,7 @@ end
 
 The native distribution a wrapper's alternative parameters convert to.
 
-Every density, moment and sampling method on a `Reparameterised` goes through
-this, so it is also the way to reach the native parameters — the ones the
+Most methods on a `Reparameterised` go through this, so it is also the way to reach the native parameters — the ones the
 wrapped family was actually built from — when the moments alone are not
 enough: `params(native(d))` rather than `params(d)`. Throws a `DomainError`
 if `d`'s parameters are invalid — see [`valid_moments`](@ref).
@@ -353,7 +366,7 @@ julia> round.(params(native(d)); digits = 4)
 - [`valid_moments`](@ref): the per-family guard checked first.
 """
 function native(d::Reparameterised{D, names}) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || throw(
+    _valid(d) || throw(
         DomainError(
             d.vals,
             "invalid $(collect(names)) for $(D)"
@@ -465,44 +478,27 @@ end
 # after: `nd` below is always a concretely-typed `D`, never bound as
 # `Union{Nothing, D}`. Do not collapse this back into a single call that
 # branches on `to_native`'s result — see `to_native`'s own docstring for why.
-function logpdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logpdf(nd, x)
+#
+# The check and the conversion are one step for ReverseDiff (see `_one_step`),
+# so a compiled tape makes the check again at each point it is replayed at.
+function _evaluate(
+        f::F, bad, d::Reparameterised{D, names}, x::Real
+    ) where {F, D, names}
+    return _one_step(d.vals, x) do vals, at
+        if !_valid(D, Val(names), vals)
+            return convert(promote_type(eltype(vals), typeof(float(at))), bad)
+        end
+        return f(to_native(D, Val(names), vals), at)
+    end
 end
 
-function pdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return pdf_ad_safe(nd, x)
-end
+logpdf(d::Reparameterised, x::Real) = _evaluate(logpdf, -Inf, d, x)
+pdf(d::Reparameterised, x::Real) = _evaluate(pdf_ad_safe, 0, d, x)
+cdf(d::Reparameterised, x::Real) = _evaluate(cdf_ad_safe, 0, d, x)
+logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
+ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
+logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
-function cdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return cdf_ad_safe(nd, x)
-end
-
-function logcdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logcdf_ad_safe(nd, x)
-end
-
-function ccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return ccdf_ad_safe(nd, x)
-end
-
-function logccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logccdf_ad_safe(nd, x)
-end
 quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
 
 mean(d::Reparameterised) = mean(native(d))
@@ -552,10 +548,12 @@ function loglikelihood(
         d::Reparameterised{D, names, N1, T, Univariate},
         x::AbstractArray{<:Real, M}
     ) where {D, names, N1, T, M}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, zero(eltype(x))), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return loglikelihood(nd, x)
+    return _one_step(d.vals) do vals
+        if !_valid(D, Val(names), vals)
+            return convert(promote_type(eltype(vals), float(eltype(x))), -Inf)
+        end
+        return loglikelihood(to_native(D, Val(names), vals), x)
+    end
 end
 
 function Base.show(io::IO, d::Reparameterised{D, names}) where {D, names}
@@ -581,7 +579,7 @@ function Base.show(
     ) where {D, names}
     show(io, d)
     print(io, "\n  native: ")
-    if valid_moments(D, Val(names), d.vals)::Bool
+    if _valid(d)
         show(io, to_native(D, Val(names), d.vals))
     else
         print(io, "invalid parameters")
