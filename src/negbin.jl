@@ -200,8 +200,9 @@ function _negbin_tail(y, mean, a, ::Type{T}) where {T}
     else
         log_p = log_pdf(y + 1) + log(_fraction_above(y, mean, a))
     end
-    # Rounding can take a probability of 1 just past it.
-    return below, convert(T, min(log_p, zero(log_p)))
+    # Rounding can take a probability of 1 just past it. `min` would drop the
+    # derivative of one that is exactly 1.
+    return below, convert(T, primal(log_p) > 0 ? zero(log_p) : log_p)
 end
 
 # log(1 - exp(x)) for x <= 0.
@@ -230,12 +231,15 @@ _check_conversion(::Type{NegativeBinomial}, ::Val, vals) = nothing
 # `f(args...)`, which the ReverseDiff extension records as one step. A compiled
 # tape replays the branches it was recorded with, so a function that chooses its
 # formula from the parameters would replay the wrong one at another point.
-_one_step(f, args...) = f(args...)
+# `f` must not capture anything that is differentiated. Its arguments are
+# numbers, or a tuple of them and then at most one more.
+_one_step(f::F, x) where {F} = f(x)
+_one_step(f::F, x, y) where {F} = f(x, y)
 
-# Checked on plain numbers, as in `_valid`.
-function _valid_negbin(mean, a)
-    return all(x -> isfinite(x) && x >= 0, (primal(mean), primal(a)))
-end
+# Checked on plain numbers, as in `_valid`. The GLMs use these too.
+_nonnegative(x) = isfinite(primal(x)) && primal(x) >= 0
+_positive(x) = isfinite(primal(x)) && primal(x) > 0
+_valid_negbin(mean, a) = _nonnegative(mean) && _nonnegative(a)
 
 # The type of the result, which an integer count leaves as the parameters'.
 _negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)

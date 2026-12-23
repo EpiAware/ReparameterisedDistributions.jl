@@ -55,12 +55,13 @@ function EnzymeRules.forward(
     ) where {N}
     eta = _linear_predictor(X.val, beta.val, intercept.val, offset.val)
     needs_shadow(config) || return needs_primal(config) ? eta : nothing
-    lanes = map(
-        _lanes(X, Val(N)), _lanes(beta, Val(N)), _lanes(intercept, Val(N)),
-        _lanes(offset, Val(N))
-    ) do dX, dbeta, dintercept, doffset
+    dX, dbeta = _lanes(X, Val(N)), _lanes(beta, Val(N))
+    dintercept, doffset = _lanes(intercept, Val(N)), _lanes(offset, Val(N))
+    # `ntuple`, because a `map` over four tuples is not inferred.
+    lanes = ntuple(Val(N)) do k
         _eta_tangent(
-            X.val, beta.val, dX, dbeta, dintercept, doffset, length(eta)
+            X.val, beta.val, dX[k], dbeta[k], dintercept[k], doffset[k],
+            length(eta)
         )
     end
     shadow = N == 1 ? only(lanes) : lanes

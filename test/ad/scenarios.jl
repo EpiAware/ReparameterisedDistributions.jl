@@ -185,6 +185,35 @@ end
     end
 end
 
+# Several forward directions at once, with every input of the linear predictor
+# active.
+@testitem "GLM with all inputs active under batched Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward,
+] setup = [ADHelpers] begin
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: GLMDistribution
+    function loglik(X, beta, intercept, offset)
+        d = GLMDistribution(ADFixtures.Poisson, X, beta; intercept, offset)
+        return ADFixtures.logpdf(d, ADFixtures._GLM_COUNTS)
+    end
+    X, offset = Matrix(ADFixtures._GLM_X), ADFixtures._GLM_OFFSET
+    x = (X, [0.3, -0.2], 0.5, offset)
+    @testset "$(n) directions" for n in 1:4
+        dirs = ntuple(k -> map(z -> z .* (0.1 * k) .+ 0.2, x), n)
+        dual = n == 1 ? Enzyme.Duplicated : Enzyme.BatchDuplicated
+        args = ntuple(4) do i
+            tangents = map(d -> d[i], dirs)
+            dual(x[i], n == 1 ? only(tangents) : tangents)
+        end
+        got = only(Enzyme.autodiff(Enzyme.Forward, loglik, args...))
+        for (g, d) in zip(n == 1 ? (only(got),) : values(got), dirs)
+            @test g ≈ ForwardDiff.derivative(0.0) do t
+                loglik(map((z, dz) -> z .+ t .* dz, x, d)...)
+            end
+        end
+    end
+end
+
 # A tape recorded at one point and replayed at others. ReverseDiff keeps the
 # branches it recorded, so a density that chooses its formula from the parameters
 # has to be one step on the tape. The points take different formulas.
@@ -249,7 +278,106 @@ end
     end
 end
 
-# The same for the GLMs, whose kernels also choose a formula from the parameters.
+# The same for Weibull, whose shape comes from a root-find.
+@testitem "Weibull on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: reparameterise
+    by_sd(x) = reparameterise(ADFixtures.Weibull; mean = x[1], sd = x[2])
+    by_var(x) = reparameterise(ADFixtures.Weibull; mean = x[1], var = x[2])
+    points = ([8.0, 3.0], [8.0, 1.0], [5.0, 4.0], [1.0, 6.0], [74.9, 1.08])
+    @testset "$(name)" for (name, f) in (
+            ("sd", x -> ADFixtures.logpdf(by_sd(x), 7.0)),
+            ("var", x -> ADFixtures.logpdf(by_var(x), 7.0)),
+            ("cdf", x -> ADFixtures.cdf(by_sd(x), 7.0)),
+        )
+        for start in points
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+            for x in points
+                g = ReverseDiff.gradient!(similar(x), tape, x)
+                @test g ≈ ForwardDiff.gradient(f, x) rtol = 1.0e-6
+            end
+        end
+    end
+end
+
+# Every family and function: a tape replayed at invalid points, where the answer
+# is -Inf or 0, and one recorded at an invalid point and replayed at valid ones.
+@testitem "Every family on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: Distributions, reparameterise
+    using .Distributions
+    cases = (
+        (LogNormal, (:mean, :sd), [8.0, 2.0], [3.0, 1.0], [-8.0, 2.0]),
+        (LogNormal, (:mean, :var), [8.0, 2.0], [3.0, 1.0], [8.0, -2.0]),
+        (Gamma, (:mean, :sd), [8.0, 2.0], [3.0, 1.0], [8.0, -2.0]),
+        (Gamma, (:mean, :shape), [8.0, 2.0], [3.0, 1.0], [-8.0, 2.0]),
+        (Gamma, (:rate, :shape), [0.5, 2.0], [1.0, 3.0], [-0.5, 2.0]),
+        (Exponential, (:rate,), [0.5], [2.0], [-0.5]),
+        (Beta, (:mean, :sd), [0.3, 0.1], [0.6, 0.2], [0.5, 0.9]),
+        (InverseGaussian, (:mean, :sd), [3.0, 2.0], [1.0, 1.0], [3.0, -2.0]),
+        (Weibull, (:mean, :sd), [8.0, 3.0], [8.0, 1.0], [-8.0, 3.0]),
+        (
+            NegativeBinomial, (:mean, :overdispersion),
+            [8.0, 0.5], [3.0, 1.0], [-8.0, 0.5],
+        ),
+        (
+            SkewNormal, (:centre, :mass_below_centre, :scale),
+            [0.0, 0.3, 1.0], [1.0, 0.6, 2.0], [0.0, 0.3, -1.0],
+        ),
+    )
+    @testset "$(D) by $(names)" for (D, names, valid, other, invalid) in cases
+        # Each parameter at zero is a boundary, where ForwardDiff's comparisons
+        # look at the derivative.
+        zeroed = map(i -> setindex!(copy(valid), 0.0, i), eachindex(valid))
+        points = (valid, other, invalid, zeroed...)
+        x = D == Beta ? 0.4 : D == NegativeBinomial ? 3 : 0.7
+        build(p) = reparameterise(
+            D; NamedTuple{names}(Tuple(p))..., check_args = false
+        )
+        # Distributions has no cdf for SkewNormal.
+        fs = D == SkewNormal ? (logpdf, pdf) :
+            (logpdf, pdf, cdf, logcdf, ccdf, logccdf)
+        for f in (fs..., loglikelihood)
+            at = f == loglikelihood ? [x, x] : x
+            target(p) = f(build(p), at)
+            for start in points
+                tape = ReverseDiff.compile(
+                    ReverseDiff.GradientTape(target, start)
+                )
+                for p in points
+                    out = ReverseDiff.DiffResults.GradientResult(p)
+                    ReverseDiff.gradient!(out, tape, p)
+                    @test ReverseDiff.DiffResults.value(out) ≈ target(p)
+                    # A valid mean of zero can have an undefined slope.
+                    @test isapprox(
+                        ReverseDiff.DiffResults.gradient(out),
+                        ForwardDiff.gradient(target, p); nans = true
+                    )
+                end
+            end
+        end
+    end
+    # The point being scored can be tracked as well.
+    joint(p) = logpdf(
+        reparameterise(Gamma; mean = p[1], sd = p[2], check_args = false), p[3]
+    )
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(joint, [8.0, 2.0, 7.0]))
+    for p in ([3.0, 1.0, 2.0], [-8.0, 2.0, 7.0])
+        @test ReverseDiff.gradient!(similar(p), tape, p) ≈
+            ForwardDiff.gradient(joint, p)
+    end
+    d = reparameterise(Gamma; mean = 8.0, sd = 2.0)
+    @test ReverseDiff.gradient(x -> loglikelihood(d, x), [7.0, 9.0]) ≈
+        ForwardDiff.gradient(x -> loglikelihood(d, x), [7.0, 9.0])
+end
+
+# The same for the GLMs, whose kernels also choose a formula by the parameters.
 @testitem "GLM on a replayed compiled tape" tags = [
     :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin
@@ -284,6 +412,124 @@ end
         for x in points
             g = ReverseDiff.gradient!(similar(x), tape, x)
             @test g ≈ ForwardDiff.gradient(f, x)
+        end
+    end
+
+    # A link without a fast kernel. The last point gives an invalid mean, where
+    # the log-density is -Inf.
+    identity_link(D, y; kw...) = x -> ADFixtures.logpdf(
+        glm(D, x; link = identity, map(i -> x[i], values(kw))...), y
+    )
+    NegBin = ADFixtures.NegativeBinomial
+    counts, positive = ADFixtures._GLM_COUNTS, abs.(ADFixtures._GLM_REALS) .+ 1
+    points = (
+        [0.3, -0.2, 9.0, 0.5], [-0.1, 0.1, 5.0, 2.0], [0.1, 0.1, -9.0, 0.5],
+    )
+    for f in (
+                identity_link(ADFixtures.Poisson, counts),
+                identity_link(NegBin, counts; dispersion = 4),
+                identity_link(ADFixtures.Gamma, positive; sd = 4),
+                identity_link(ADFixtures.Weibull, positive; sd = 4),
+            ), start in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+        for x in points
+            out = ReverseDiff.DiffResults.GradientResult(x)
+            ReverseDiff.gradient!(out, tape, x)
+            @test ReverseDiff.DiffResults.value(out) ≈ f(x)
+            @test ReverseDiff.DiffResults.gradient(out) ≈
+                ForwardDiff.gradient(f, x)
+        end
+        @test f(last(points)) == -Inf
+    end
+    # The observations can be tracked as well, beside a constant predictor.
+    function by_y(z)
+        d = GLMDistribution(
+            ADFixtures.Gamma, X, [0.1, 0.1]; intercept = 5.0, link = identity,
+            sd = z[end], check_args = false
+        )
+        return ADFixtures.logpdf(d, z[1:(end - 1)])
+    end
+    points = ([positive; 2.0], [positive .+ 1; 3.0], [positive; -1.0])
+    for start in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(by_y, start))
+        for z in points
+            @test ReverseDiff.gradient!(similar(z), tape, z) ≈
+                ForwardDiff.gradient(by_y, z)
+        end
+    end
+end
+
+# Parameters of exactly zero, where ForwardDiff's comparisons look at the sign
+# of the derivative. Some of these zeros are valid and some are not.
+@testitem "Parameters at zero on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: Distributions, GLMDistribution,
+        reparameterise
+    using .Distributions
+    negbin(; kw...) = reparameterise(
+        NegativeBinomial; check_args = false, kw...
+    )
+    gamma(; kw...) = reparameterise(Gamma; check_args = false, kw...)
+    glm(D, y, eta, link; kw...) = logpdf(
+        GLMDistribution(D, ones(1, 1), [eta]; link, check_args = false, kw...),
+        [y]
+    )
+    # Each case: a function of one parameter, and its value and slope at zero.
+    # The slope of a NegativeBinomial by the overdispersion a at a = 0 is
+    # ((y - mean)^2 - y) / 2 times the Poisson's density.
+    poisson = Poisson(5.0)
+    cases = (
+        "overdispersion, density" => (
+            t -> logpdf(negbin(; mean = 5.0, overdispersion = t), 3),
+            logpdf(poisson, 3), 0.5,
+        ),
+        "overdispersion, cdf" => (
+            t -> cdf(negbin(; mean = 5.0, overdispersion = t), 3),
+            cdf(poisson, 3),
+            sum(((y - 5)^2 - y) / 2 * pdf(poisson, y) for y in 0:3),
+        ),
+        "mean of a count, density" => (
+            t -> logpdf(negbin(; mean = t, overdispersion = 0.5), 0), 0.0, -1.0,
+        ),
+        "mean of a count, cdf" => (
+            t -> cdf(negbin(; mean = t, overdispersion = 0.5), 0), 1.0, -1.0,
+        ),
+        "invalid mean, density" => (
+            t -> logpdf(gamma(; mean = t, shape = 2.0), 0.7), -Inf, 0.0,
+        ),
+        "invalid mean, ccdf" => (
+            t -> ccdf(gamma(; mean = t, shape = 2.0), 0.7), 0.0, 0.0,
+        ),
+        "GLM overdispersion" => (
+            t -> glm(NegativeBinomial, 3, log(5.0), log; overdispersion = t),
+            logpdf(poisson, 3), 0.5,
+        ),
+        "GLM sd" => (
+            t -> glm(Normal, 0.3, 0.1, identity; sd = t), -Inf, 0.0,
+        ),
+        "GLM sd, log link" => (
+            t -> glm(Normal, 0.3, 0.1, log; sd = t), -Inf, 0.0,
+        ),
+        "GLM mean" => (
+            t -> glm(NegativeBinomial, 0, t, identity; overdispersion = 0.5),
+            0.0, -1.0,
+        ),
+    )
+    @testset "$(name), sign $(sign)" for (name, (f, at_zero, slope)) in cases,
+            sign in (-1.0, 1.0)
+        target(x) = f(sign * x[1])
+        @test ForwardDiff.gradient(target, [0.0]) ≈ [sign * slope]
+        for start in ([sign], [0.0])
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(target, start))
+            out = ReverseDiff.DiffResults.GradientResult([0.0])
+            ReverseDiff.gradient!(out, tape, [0.0])
+            @test ReverseDiff.DiffResults.value(out) ≈ at_zero atol = 1.0e-12
+            @test ReverseDiff.DiffResults.gradient(out) ≈ [sign * slope]
+            @test ReverseDiff.gradient!([0.0], tape, [sign]) ≈
+                ForwardDiff.gradient(target, [sign])
         end
     end
 end
