@@ -44,6 +44,7 @@ logpdf(bad, 0.3)
 ```
 
 An invalid distribution has no mean, quantile or draw, so asking for one raises an error.
+Truncating or censoring one also gives `-Inf`.
 
 ## Supported parameterisations
 

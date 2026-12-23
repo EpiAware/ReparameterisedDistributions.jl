@@ -34,6 +34,8 @@ end
         for x in (0, 5, 20)
             @test logpdf(t(bad), x) == -Inf
             @test pdf(t(bad), x) == 0
+            @test !isnan(cdf(t(bad), x)) && !isnan(logcdf(t(bad), x))
+            @test logpdf(t(Float32.(bad)), Float32(x)) === -Inf32
             g = ForwardDiff.gradient(p -> logpdf(t(p), x), bad)
             @test iszero(g)
         end

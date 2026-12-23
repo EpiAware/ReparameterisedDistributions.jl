@@ -31,7 +31,7 @@ ReparameterisedDistributionsTestExt = "Test"
 
 [compat]
 ChainRulesCore = "1"
-Distributions = "0.25"
+Distributions = "0.25.100"
 DocStringExtensions = "0.9, 0.10"
 Enzyme = "0.13"
 EpiAwareADTools = "0.2.4"
