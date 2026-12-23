@@ -19,6 +19,7 @@ using ReparameterisedDistributions, Distributions
 | [`to_native`](@ref) | `(::Type{D}, ::Val{names}, vals)` | a concrete `D` | only once the predicate has passed |
 
 Both are public, not exported, and both take the same three arguments.
+A third public hook, [`parameter_support`](@ref), gives each parameter's `(lo, hi)` interval for fitting packages, and needs a method only when a parameter is not positive.
 
 The first, `D`, is the distribution type being converted to, any subtype of `Distributions.Distribution` defined in this package, in Distributions.jl, or in your own.
 The second, `names`, is the tuple of alternative parameter names, carried as a `Val` so the pair is resolved at compile time rather than by comparing symbols at run time.
