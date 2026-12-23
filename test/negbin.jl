@@ -405,3 +405,26 @@ end
         @test cdf(d, k - 1) < q
     end
 end
+
+# ForwardDiff breaks a tie by the derivative, so at exactly zero the checks must
+# not compare its numbers directly.
+@testitem "A NegativeBinomial at zero has its gradient for either sign" begin
+    using ReparameterisedDistributions, Distributions, ForwardDiff
+    for check_args in (true, false), slope in (-1.0, 1.0)
+        by_a(t) = reparameterise(
+            NegativeBinomial; mean = 8.0, overdispersion = slope * t, check_args
+        )
+        by_mean(t) = reparameterise(
+            NegativeBinomial; mean = slope * t, overdispersion = 0.5, check_args
+        )
+        # d/da at a = 0 is ((y - mean)^2 - y) / 2.
+        @test ForwardDiff.derivative(t -> logpdf(by_a(t), 7), 0.0) ≈ -3 * slope
+        @test ForwardDiff.derivative(0.0) do t
+            loglikelihood(by_a(t), [7, 9])
+        end ≈ -7 * slope
+        # At a mean of 0 only a count of 0 is possible.
+        @test ForwardDiff.derivative(t -> logpdf(by_mean(t), 0), 0.0) ≈ -slope
+        @test logpdf(by_mean(0.0), 0) == 0
+        @test logpdf(by_mean(0.0), 1) == -Inf
+    end
+end
