@@ -501,23 +501,22 @@ end
     # This is a type-level check, so it holds on every platform; the bug
     # itself only manifests on x86_64, where the AD suite is the only thing
     # that would otherwise catch it.
-    # The 3-arg fallback's signature is a `UnionAll` over its `D` and
-    # `names`; unwrap before indexing, then drop it below because those two
-    # come out as `TypeVar`s rather than a type and a name tuple. Shared
-    # between `to_native` and `valid_moments`, whose fallbacks have the
-    # identical shape, so it also extracts the registered pairs below.
+    # A signature with a `where` is not one registered pair, so it is skipped,
+    # and the number of them is checked below. The family and names are read by
+    # dispatch, because on Julia 1.14 `Type{LogNormal}` is no longer a
+    # `DataType` to filter on.
+    _family(::Type{Type{D}}) where {D} = D
+    _family(_) = nothing
+    _names(::Type{Val{names}}) where {names} = names
+    _names(_) = nothing
     function _registered_pairs(f)
         pairs = Tuple{Any, Any}[]
         for m in methods(f)
             # Skip any test-only registration made from another test item.
             m.module === RD || continue
-            sig = Base.unwrap_unionall(m.sig)
-            fam = sig.parameters[2]
-            val = sig.parameters[3]
-            fam isa DataType && fam <: Type || continue
-            val isa DataType && val <: Val || continue
-            D = fam.parameters[1]
-            names = val.parameters[1]
+            m.sig isa UnionAll && continue
+            D = _family(m.sig.parameters[2])
+            names = _names(m.sig.parameters[3])
             D isa Type && names isa Tuple{Vararg{Symbol}} || continue
             push!(pairs, (D, names))
         end
@@ -525,6 +524,11 @@ end
     end
 
     registered = _registered_pairs(RD.to_native)
+
+    # Only the fallback and the method for a variance have a `where`.
+    for f in (RD.to_native, RD.valid_moments)
+        @test count(m -> m.module === RD && m.sig isa UnionAll, methods(f)) == 2
+    end
 
     # Guard the guard: if the extraction above silently matched nothing, the
     # loop below would pass vacuously.
