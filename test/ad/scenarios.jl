@@ -38,7 +38,9 @@ end
 end
 
 # Add latent (or other) scenario groups as the package needs, e.g.:
-# @testitem "ForwardDiff gradients (latent)" tags=[:ad, :forwarddiff] setup=[ADHelpers] begin
+# @testitem "ForwardDiff gradients (latent)" tags = [
+#     :ad, :forwarddiff,
+# ] setup = [ADHelpers] begin
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
@@ -64,7 +66,8 @@ end
     θ = [8.0, 3.0]
     H_ref = DifferentiationInterface.hessian(f, ADTypes.AutoForwardDiff(), θ)
     fwd = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Forward))
-    @test DifferentiationInterface.hessian(f, fwd, θ) ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
+    H_fwd = DifferentiationInterface.hessian(f, fwd, θ)
+    @test H_fwd ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
     rev = ADTypes.AutoEnzyme(mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
     @test_broken DifferentiationInterface.hessian(f, rev, θ) isa AbstractMatrix
 end
@@ -215,8 +218,8 @@ end
 end
 
 # A tape recorded at one point and replayed at others. ReverseDiff keeps the
-# branches it recorded, so a density that chooses its formula from the parameters
-# has to be one step on the tape. The points take different formulas.
+# branches it recorded, so a density that chooses its formula from the
+# parameters has to be one step on the tape. The points take different formulas.
 @testitem "NegativeBinomial on a replayed compiled tape" tags = [
     :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin

@@ -1,4 +1,4 @@
-@doc raw"
+@doc raw"""
 
 A native distribution family stood up under an alternative parameterisation.
 
@@ -17,7 +17,7 @@ conversion is resolved at compile time.
 
 # See also
 - [`reparameterise`](@ref): the public constructor.
-"
+"""
 struct Reparameterised{
         D, names, N, T <: Real, F <: VariateForm,
         S <: ValueSupport,
@@ -38,7 +38,7 @@ function _reparameterised(
     return Reparameterised{D, names, length(vals), eltype(vals), F, S}(vals)
 end
 
-@doc raw"
+@doc raw"""
 
 Wrap `dist_or_type` so that the keyword parameters given here are its parameters.
 
@@ -97,7 +97,7 @@ julia> round.(params(native(d)); digits = 4)
 
 # See also
 - [`native`](@ref): the native distribution a wrapper converts to.
-"
+"""
 function reparameterise(
         ::Type{D}; check_args::Bool = true,
         alt_params...
@@ -105,8 +105,9 @@ function reparameterise(
     nt = values(alt_params)
     isempty(nt) && throw(
         ArgumentError(
-            "reparameterise($(D)) needs the alternative parameters as keywords, " *
-                "e.g. reparameterise($(D); mean = 8.0, sd = 2.0)"
+            "reparameterise($(D)) needs the alternative parameters " *
+                "as keywords, e.g. " *
+                "reparameterise($(D); mean = 8.0, sd = 2.0)"
         )
     )
     return _build(D, Val(keys(nt)), Tuple(nt); check_args = check_args)
@@ -130,7 +131,7 @@ function reparameterise(d::Distribution; kwargs...)
     return reparameterise(Base.typename(typeof(d)).wrapper; kwargs...)
 end
 
-@doc raw"
+@doc raw"""
 
 Scale `d`'s named parameter by `factor`, holding the others fixed.
 
@@ -167,7 +168,7 @@ julia> mean(rescale(d, 2.0))
 
 # See also
 - [`reparameterise`](@ref): the constructor `rescale` rebuilds through.
-"
+"""
 function rescale(
         d::Reparameterised{D, names}, factor::Real;
         parameter::Symbol = :mean, check_args::Bool = true
@@ -194,7 +195,8 @@ function rescale(
     throw(
         ArgumentError(
             "rescale needs a distribution built by `reparameterise`, which " *
-                "fixes the registered parameterisation to route through; wrap " *
+                "fixes the registered parameterisation to route " *
+                "through; wrap " *
                 "$(Base.typename(typeof(d)).wrapper) first, e.g. " *
                 "rescale(reparameterise($(Base.typename(typeof(d)).wrapper); " *
                 "mean = ..., ...), $(factor))"
@@ -202,17 +204,18 @@ function rescale(
     )
 end
 
-# Keyword arguments are order-insensitive everywhere else in Julia, but `keys` of
-# a keyword NamedTuple preserves the CALL-SITE order and the conversions dispatch
-# on those names. Sort into a canonical order so that
+# Keyword arguments are order-insensitive everywhere else in Julia, but `keys`
+# of a keyword NamedTuple preserves the CALL-SITE order and the conversions
+# dispatch on those names. Sort into a canonical order so that
 # `reparameterise(LogNormal; sd = 2.0, mean = 8.0)` means what
 # `reparameterise(LogNormal; mean = 8.0, sd = 2.0)` means.
 #
 # Generated, so the sort happens once at compile time from the names alone and
-# the emitted code is a bare tuple permutation. Sorting at run time would compare
-# `Symbol`s, and comparing `Symbol`s goes through a `ccall` (`jl_symbol_name`)
-# that Mooncake cannot differentiate — and this sits on the sampler's hot path,
-# because a model reconstructs the distribution at every gradient evaluation.
+# the emitted code is a bare tuple permutation. Sorting at run time would
+# compare `Symbol`s, and comparing `Symbol`s goes through a `ccall`
+# (`jl_symbol_name`) that Mooncake cannot differentiate — and this sits on the
+# sampler's hot path, because a model reconstructs the distribution at every
+# gradient evaluation.
 @generated function _canonical(::Val{names}, vals::Tuple) where {names}
     p = sortperm(collect(names))
     sorted = Tuple(collect(names)[p])
@@ -243,7 +246,8 @@ function _build(
     ) where {D, names}
     length(names) == length(vals) || throw(
         ArgumentError(
-            "expected one value per parameter name, got $(length(names)) names " *
+            "expected one value per parameter name, got " *
+                "$(length(names)) names " *
                 "and $(length(vals)) values"
         )
     )
@@ -270,7 +274,7 @@ end
 # The docstring below must stay immediately adjacent to the function it
 # documents: even a comment between them silently detaches it (verified —
 # Aqua's undocumented-names check is what catches this).
-@doc raw"
+@doc raw"""
 
 Whether a family's alternative parameters describe a member of the family,
 answered without converting or throwing.
@@ -327,7 +331,7 @@ false
 
 # See also
 - [`to_native`](@ref): the conversion this guards, registered alongside it.
-"
+"""
 valid_moments(::Type{D}, ::Val{names}, vals) where {D, names} = true
 
 @doc raw"
@@ -391,7 +395,7 @@ function _check_native(nd::Distribution)
     return nothing
 end
 
-@doc raw"
+@doc raw"""
 
 The native distribution a wrapper's alternative parameters convert to.
 
@@ -416,7 +420,7 @@ julia> round.(params(native(d)); digits = 4)
 # See also
 - [`to_native`](@ref): the per-family closed form this dispatches to.
 - [`valid_moments`](@ref): the per-family guard checked first.
-"
+"""
 function native(d::Reparameterised{D, names}) where {D, names}
     _valid(d) || throw(
         DomainError(
@@ -434,7 +438,7 @@ end
 # pair. The docstring below must stay immediately adjacent to the function
 # it documents: even a comment between them silently detaches it (verified
 # — Aqua's undocumented-names check is what catches this).
-@doc raw"
+@doc raw"""
 
 The closed-form conversion from a family's alternative parameters to the
 native distribution.
@@ -481,7 +485,7 @@ julia> (nd isa LogNormal, round.(params(nd); digits = 4))
 - [`reparameterise`](@ref): the public constructor that dispatches to this.
 - [`native`](@ref): the wrapper-level accessor most callers want instead.
 - [`valid_moments`](@ref): the guard checked before this runs.
-"
+"""
 function to_native(::Type{D}, ::Val{names}, vals) where {D, names}
     known = map(_listed, _registered(D))
     # A variance is looked up as its standard deviation.
@@ -541,8 +545,9 @@ end
 #
 # Valid calls delegate `pdf`, `cdf`, `logcdf`, `ccdf`, and `logccdf` through
 # `EpiAwareADTools`'s `*_ad_safe` hooks so families whose native evaluation
-# breaks AD (such as `Gamma`/`Beta`/`LogNormal`/`Weibull` CDFs or `Beta`/`LogNormal`
-# PDFs) compose cleanly inside censored or convolved likelihoods.
+# breaks AD (such as `Gamma`/`Beta`/`LogNormal`/`Weibull` CDFs or
+# `Beta`/`LogNormal` PDFs) compose cleanly inside censored or convolved
+# likelihoods.
 #
 # `valid_moments` is checked and branched on BEFORE `to_native` runs, never
 # after: `nd` below is always a concretely-typed `D`, never bound as
@@ -569,8 +574,9 @@ logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
 ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
 logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
-# log P(y < X <= x), from the upper tail when both points are above the mean. The
-# Distributions method always uses the lower one, whose logs are both 0 far up.
+# log P(y < X <= x), from the upper tail when both points are above the mean.
+# The Distributions method always uses the lower one, whose logs are both 0 far
+# up.
 function logdiffcdf(
         d::Reparameterised{D, names}, x::Real, y::Real
     ) where {D, names}

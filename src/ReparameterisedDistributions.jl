@@ -1,4 +1,4 @@
-"""
+@doc raw"""
     ReparameterisedDistributions
 
 Parameter-convention switches for Distributions.jl: wrap a distribution so that
