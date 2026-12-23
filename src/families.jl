@@ -226,6 +226,15 @@ function parameter_support(
     return ((-Inf, Inf), (0.0, 1.0), (0.0, Inf))
 end
 
+# A Beta mean is a probability. Its spread is bounded by the mean too, which
+# `valid_moments` checks; as a box it is only positive.
+function parameter_support(::Type{Beta}, ::Val{(:mean, :sd)})
+    return ((0.0, 1.0), (0.0, Inf))
+end
+function parameter_support(::Type{Beta}, ::Val{(:mean, :var)})
+    return ((0.0, 1.0), (0.0, Inf))
+end
+
 # Beta by mean and standard deviation. A Beta(alpha, beta) has
 #   mean = alpha / (alpha + beta),  var = mean * (1 - mean) / (nu + 1)
 # writing nu = alpha + beta. So
@@ -263,15 +272,6 @@ function valid_moments(::Type{Beta}, ::Val{(:mean, :var)}, vals)
         Beta, Val((:mean, :sd)),
         (mean, sqrt(var))
     )
-end
-
-# A Beta mean is a probability. Its spread is bounded by the mean too, which
-# `valid_moments` checks; as a box it is only positive.
-function parameter_support(::Type{Beta}, ::Val{(:mean, :sd)})
-    return ((0.0, 1.0), (0.0, Inf))
-end
-function parameter_support(::Type{Beta}, ::Val{(:mean, :var)})
-    return ((0.0, 1.0), (0.0, Inf))
 end
 
 # InverseGaussian by mean and standard deviation. The native

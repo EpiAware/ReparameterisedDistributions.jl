@@ -13,6 +13,10 @@ public AbstractReparameterisedDistribution, Reparameterised
 # both are public rather than exported, like the two registration hooks.
 public solve_moment, test_reparameterisation
 
+# The interval each parameter lies in, which a fitting package reads. A
+# registration adds a method when a parameter is not positive.
+public parameter_support
+
 # `to_native` and `valid_moments` are the two per-family extension points a
 # registration implements (see families.jl for the pattern a new
 # registration follows). A registration author extends them by name, so
@@ -22,8 +26,3 @@ public solve_moment, test_reparameterisation
 # rather than exported: unlike `reparameterise`, `rescale` and `native`,
 # these are not names an ordinary caller types directly.
 public to_native, valid_moments
-
-# `parameter_support` is a third per-family hook: the interval each
-# alternative parameter lies in, which a fitting package reads to set a
-# default prior and transform. It is extended like the two above.
-public parameter_support
