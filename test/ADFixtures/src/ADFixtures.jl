@@ -541,4 +541,46 @@ module ADFixtures
     "Per-backend scenario names too unstable to run at all."
     backend_skip_scenarios() = Dict{String, Set{String}}()
 
+    # The textbook NegativeBinomial log density. Unlike the package, it also has
+    # a value just below a mean or an overdispersion of 0, so finite differences
+    # can step across.
+    function _textbook_negbin(y, m, a)
+        zeros = iszero(a) ? -m : -log1p(a * m) / a
+        iszero(y) && return zeros
+        return zeros + sum(j -> log1p(j * a), 0:(y - 1)) +
+            y * (log(m) - log1p(a * m)) - log(factorial(big(y)))
+    end
+    function _textbook_loglik(θ, counts)
+        return Float64(sum(y -> _textbook_negbin(y, θ[1], θ[2]), counts))
+    end
+    function _textbook_tails(θ, counts)
+        return Float64(
+            sum(counts) do y
+                p = sum(j -> exp(_textbook_negbin(j, θ[1], θ[2])), 0:y)
+                p + log(p) + log(1 - p)
+            end
+        )
+    end
+    function _textbook_glm(θ, X, y)
+        means = exp.(X * θ[1:2])
+        return Float64(sum(_textbook_negbin.(y, means, θ[3])))
+    end
+
+    # The finite-difference check differences these in place of the scenario,
+    # which sits at or next to the edge of the valid parameters and is `-Inf`
+    # beyond it.
+    function reference_function_overrides()
+        nb = "NegativeBinomial(mean, overdispersion)"
+        glm = "GLM NegativeBinomial log loglik"
+        return Dict{String, Function}(
+            "$nb loglik near Poisson" => _textbook_loglik,
+            "$nb loglik at the Poisson" => _textbook_loglik,
+            "$nb loglik at a zero mean" => _textbook_loglik,
+            "$nb tails near Poisson" => _textbook_tails,
+            "$nb tails at the Poisson" => _textbook_tails,
+            "$glm near Poisson" => _textbook_glm,
+            "$glm at the Poisson" => _textbook_glm,
+        )
+    end
+
 end # module ADFixtures
