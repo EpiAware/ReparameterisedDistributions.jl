@@ -133,10 +133,18 @@ module ADFixtures
     const _BOUNDED = [2.5, 4.0, 7.5, 12.0, 20.0]
     const _BOUNDED_COUNTS = [0, 2, 5, 11, 20]
     # Many observations between two bounds, of which 0 cuts nothing off.
-    _bounded_loglik(θ, obs, cut, D) = loglikelihood(
-        cut(
-            reparameterise(D; mean = θ[1], sd = θ[2], check_args = false),
-            0.0, 20.0
+    _truncated_from_0(θ, obs) = loglikelihood(
+        truncated(
+            reparameterise(
+                InverseGaussian; mean = θ[1], sd = θ[2], check_args = false
+            ), 0.0, 20.0
+        ), obs
+    )
+    _censored_from_0(θ, obs) = loglikelihood(
+        censored(
+            reparameterise(
+                Weibull; mean = θ[1], sd = θ[2], check_args = false
+            ), 0.0, 20.0
         ), obs
     )
     _bounded_counts(θ, obs) = loglikelihood(
@@ -433,17 +441,12 @@ module ADFixtures
                 [8.0, 3.0], reals,
             ),
             (
-                "truncated(InverseGaussian(mean, sd)) from 0", _bounded_loglik,
-                [4.0, 2.0],
-                (
-                    Constant(_BOUNDED), Constant(truncated),
-                    Constant(InverseGaussian),
-                ),
+                "truncated(InverseGaussian(mean, sd)) from 0",
+                _truncated_from_0, [4.0, 2.0], (Constant(_BOUNDED),),
             ),
             (
-                "censored(Weibull(mean, sd)) from 0", _bounded_loglik,
-                [8.0, 3.0],
-                (Constant(_BOUNDED), Constant(censored), Constant(Weibull)),
+                "censored(Weibull(mean, sd)) from 0", _censored_from_0,
+                [8.0, 3.0], (Constant(_BOUNDED),),
             ),
             (
                 "truncated(NegativeBinomial(mean, overdispersion)) from 0",
