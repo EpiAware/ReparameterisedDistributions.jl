@@ -106,6 +106,12 @@ end
     @test logpdf(truncated(d, 40.0, 50.0), 45.0) ≈ right
     @test logpdf(truncated(d; lower = 40.0), 45.0) ≈
         logpdf(d, 45.0) - logccdf(d, 40.0)
+    # A count, where the lower bound is inside the interval.
+    c = reparameterise(NegativeBinomial; mean = 8.0, overdispersion = 0.1)
+    for (l, u) in ((9, 20), (9, nothing), (60, 90), (200, 210))
+        inside = l:something(u, l + 300)
+        @test sum(x -> pdf(truncated(c, l, u), x), inside) ≈ 1 rtol = 1.0e-8
+    end
     # The EpiAwareADTools version is the same law, at invalid parameters too.
     bad = reparameterise(Gamma; mean = -8.0, sd = 2.0, check_args = false)
     for law in (d, bad), (l, u) in ((2.0, nothing), (nothing, 12.0), (2, 12.0))

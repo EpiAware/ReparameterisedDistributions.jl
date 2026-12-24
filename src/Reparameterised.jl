@@ -585,20 +585,40 @@ function _truncation(
     u, vals = _split(upper, rest)
     # At invalid parameters nothing is cut off (see above).
     T = eltype(args)
-    _valid(D, Val(names), vals) ||
-        return (T(-Inf), zero(T), one(T), one(T), zero(T))
+    _valid(D, Val(names), vals) || return _interval(T(-Inf), zero(T), zero(T))
     # The NegativeBinomial has its own cdfs, which need no conversion.
     law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
         to_native(D, Val(names), vals)
-    # `invoke`, because the method below is for the wrapper.
-    t = invoke(
-        truncated_ad_safe, Tuple{UnivariateDistribution, typeof(l), typeof(u)},
-        law, l, u
-    )
-    return map(T, (t.loglcdf, t.lcdf, t.ucdf, t.tp, t.logtp))
+    # Nor does a bound at or past the edge of the support cut anything off. It
+    # is dropped because the log of a probability of 0 has no finite derivative.
+    cuts_low = l !== nothing && primal(l) > primal(minimum(law))
+    cuts_high = u !== nothing && primal(u) < primal(maximum(law))
+    # Above the mean, from the upper tail, as the cdf can be 1 at both bounds.
+    if cuts_low && primal(l) > primal(mean(law))
+        above = T(_log_above(law, l))
+        past = cuts_high ? T(logccdf_ad_safe(law, u)) : T(-Inf)
+        between = cuts_high ? logsubexp(above, past) : above
+        upto = cuts_high ? log1mexp(past) : zero(T)
+        return _interval(log1mexp(above), upto, between)
+    end
+    below = cuts_low ? T(_log_below(law, l)) : T(-Inf)
+    upto = cuts_high ? T(logcdf_ad_safe(law, u)) : zero(T)
+    between = cuts_low ?
+        (cuts_high ? logsubexp(below, upto) : log1mexp(below)) : upto
+    return _interval(below, upto, between)
 end
 
-# The same law, so that both agree at invalid parameters.
+function _interval(below, upto, between)
+    return below, exp(below), exp(upto), exp(between), between
+end
+
+# log P(X < l) and log P(X >= l).
+_log_below(d::ContinuousUnivariateDistribution, l) = logcdf_ad_safe(d, l)
+_log_below(d, l) = logsubexp(logcdf_ad_safe(d, l), logpdf(d, l))
+_log_above(d::ContinuousUnivariateDistribution, l) = logccdf_ad_safe(d, l)
+_log_above(d, l) = logaddexp(logccdf_ad_safe(d, l), logpdf(d, l))
+
+# EpiAwareADTools' version gives `NaN` at invalid parameters, so it is this one.
 function truncated_ad_safe(
         d::_UnivariateWrapper, lower::Union{Real, Nothing},
         upper::Union{Real, Nothing}
