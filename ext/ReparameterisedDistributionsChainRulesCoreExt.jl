@@ -1,5 +1,5 @@
 # Reverse rules for the fused GLM kernels (src/glm.jl) and the NegativeBinomial
-# log density of one count (src/negbin.jl). Each kernel has a
+# log density (src/negbin.jl). Each kernel has a
 # `_grad` companion that returns the log-density and its derivatives in one
 # pass, so a reverse pass reads the derivatives off it rather than
 # differentiating `loggamma` and `digamma`. The observations of a count or
@@ -34,7 +34,8 @@ function ChainRulesCore.rrule(
 end
 
 function ChainRulesCore.rrule(
-        ::typeof(_negbin_loglik), y::Real, mean::Real, a::Real
+        ::typeof(_negbin_loglik), y::Union{Real, AbstractArray{<:Real}},
+        mean::Real, a::Real
     )
     val, g, g_a = _negbin_loglik_grad(y, mean, a)
     function pullback(dl)

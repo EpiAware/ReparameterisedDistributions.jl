@@ -64,7 +64,7 @@ end
     end
 end
 
-@testitem "NegativeBinomial derivatives of one count match ForwardDiff" setup = [
+@testitem "NegativeBinomial derivatives of the density match ForwardDiff" setup = [
     NegBinExact,
 ] begin
     using ReparameterisedDistributions: _negbin_loglik, _negbin_loglik_grad
@@ -77,6 +77,17 @@ end
         @test by_mean ≈ ref[1] rtol = 1.0e-6 atol = 1.0e-6
         @test by_a ≈ ref[2] rtol = 1.0e-6 atol = 1.0e-6
     end
+    # Several counts at once, on both sides of the switch and with a zero mean.
+    several = [0, 3, 12, 0, 480]
+    for y in (several, reshape(several[1:4], 2, 2), float.(several), Int[]),
+            (m, a) in ((8.0, 0.5), (8.0, 1.0e-6), (8.0, 0.0), (1.0e16, 2.0))
+        f(p) = _negbin_loglik(y, p[1], p[2])
+        value, by_mean, by_a = _negbin_loglik_grad(y, m, a)
+        @test value == f([m, a])
+        @test [by_mean, by_a] ≈ ForwardDiff.gradient(f, [m, a]) rtol =
+            1.0e-6 atol = 1.0e-6
+    end
+    @test _negbin_loglik_grad([0, 0], 0.0, 0.5) == (0.0, -2.0, 0.0)
     @test _negbin_loglik_grad(3, -1.0, 0.5) == (-Inf, 0.0, 0.0)
     @test _negbin_loglik_grad(2.5, 1.0, 0.5) == (-Inf, 0.0, 0.0)
     @test _negbin_loglik_grad(3, 2.0f0, 0.5f0) isa NTuple{3, Float32}

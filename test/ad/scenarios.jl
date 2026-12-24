@@ -77,6 +77,32 @@ end
     )
 end
 
+# The scenarios take their data as an argument. Enzyme compiles a constant the
+# function refers to in another way, which can crash it.
+@testitem "Data in a constant under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    const COUNTS = [0, 3, 12, 5, 21]
+    const REALS = [0.5, 3.0, 12.0, 5.0]
+    law(D, names, p) = ADFixtures.reparameterise(
+        D; NamedTuple{names}(Tuple(p))..., check_args = false
+    )
+    cut(d) = ADFixtures.truncated(d; upper = 40.0)
+    ms, nb = (:mean, :sd), (:mean, :overdispersion)
+    NB, G, W = ADFixtures.NegativeBinomial, ADFixtures.Gamma, ADFixtures.Weibull
+    score = ADFixtures.loglikelihood
+    for f in (
+                p -> score(law(NB, nb, p), COUNTS),
+                p -> score(cut(law(NB, nb, p)), COUNTS),
+                p -> score(law(G, ms, p), REALS),
+                p -> score(cut(law(G, ms, p)), REALS),
+                p -> score(law(W, ms, p), REALS),
+            ), mode in (Enzyme.Forward, Enzyme.Reverse)
+        p = [8.0, 0.5]
+        @test only(Enzyme.gradient(mode, f, p)) ≈ ForwardDiff.gradient(f, p)
+    end
+end
+
 # A GLM whose sparse X depends on a parameter: Enzyme reverse mode cannot add
 # into a sparse shadow of X, so it raises a clear error rather than returning a
 # zero derivative for X. Forward mode differentiates it.

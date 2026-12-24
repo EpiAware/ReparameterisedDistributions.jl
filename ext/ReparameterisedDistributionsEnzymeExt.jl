@@ -121,7 +121,7 @@ function EnzymeRules.reverse(
 end
 
 # Reverse rules for the fused GLM kernels (src/glm.jl) and the NegativeBinomial
-# log density of one count (src/negbin.jl). The augmented primal
+# log density (src/negbin.jl). The augmented primal
 # runs each kernel's `_grad` companion and keeps the derivatives on the tape;
 # the reverse pass scales them by the incoming adjoint. A `Const` argument
 # gets no derivative, and forward mode differentiates the kernel itself.
@@ -183,7 +183,7 @@ end
 
 function EnzymeRules.augmented_primal(
         config::RevConfigWidth{1}, ::Const{typeof(_negbin_loglik)}, ::Type,
-        y::Annotation{<:Real}, mean::Annotation, a::Annotation
+        y::Annotation, mean::Annotation, a::Annotation
     )
     val, g, g_a = _negbin_loglik_grad(y.val, mean.val, a.val)
     return AugmentedReturn(_primal(config, val), nothing, (g, g_a))
@@ -191,7 +191,7 @@ end
 
 function EnzymeRules.reverse(
         ::RevConfigWidth{1}, ::Const{typeof(_negbin_loglik)}, dret, tape,
-        y::Annotation{<:Real}, mean::Annotation, a::Annotation
+        y::Annotation, mean::Annotation, a::Annotation
     )
     g, g_a = tape
     d = _adjoint(dret)
