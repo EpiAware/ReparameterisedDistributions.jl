@@ -42,7 +42,7 @@ using SpecialFunctions: digamma, loggamma
 
 # AD-safe density/CDF hooks and rebuilding a law from its numbers (which also
 # ensures EpiAwareADTools' Enzyme extension is loaded alongside this package).
-import EpiAwareADTools: map_params
+import EpiAwareADTools: map_params, truncated_ad_safe
 using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, ccdf_ad_safe,
     logccdf_ad_safe, pdf_ad_safe, primal
 
@@ -51,15 +51,15 @@ import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
     logccdf, quantile, mean, var, sampler, mode, modes,
     skewness, kurtosis, entropy, mgf, cf, loglikelihood, logdiffcdf, truncated
 # Types and constructors we use without extending.
-using Distributions: Distributions, Distribution, Bernoulli, Beta,
-    ContinuousUnivariateDistribution, Exponential, Gamma, InverseGaussian,
-    LogNormal, Multivariate, NegativeBinomial, Normal, Poisson, SkewNormal,
-    Truncated, Univariate, VariateForm, ValueSupport, Weibull
+using Distributions: Distributions, Distribution, Bernoulli, Beta, Exponential,
+    Gamma, InverseGaussian, LogNormal, Multivariate, NegativeBinomial, Normal,
+    Poisson, SkewNormal, Truncated, Univariate, UnivariateDistribution,
+    VariateForm, ValueSupport, Weibull
 # The multivariate interface `GLMDistribution` implements, as Distributions.jl
 # documents for a new multivariate distribution.
 import Distributions: _logpdf, _rand!
 # The links and stable log-sum terms of the GLM kernels (src/glm.jl).
-using LogExpFunctions: log1mexp, log1pexp, logistic, logit, logsubexp
+using LogExpFunctions: log1mexp, log1pexp, logistic, logit
 
 # Register the standard EpiAware docstring conventions before any docstrings
 # are defined (see src/docstrings.jl).

@@ -344,11 +344,16 @@ module ADFixtures
         return sum(x -> logpdf(d, clamp(x, 5.0, 11.0)), obs)
     end
 
-    # The likelihood rather than the log-likelihood: at invalid moments the
-    # log-likelihood is the constant `-Inf`, which finite differences cannot
-    # check, while the likelihood is the constant zero.
-    function _gamma_meansd_lik(θ, obs)
-        return exp(_gamma_meansd_loglik(θ, obs))
+    # At a negative mean the likelihood is a constant 0, where a backend can
+    # give `NaN` instead of a zero gradient. The log-likelihood at the positive
+    # mean is added so that the right answer is not zero.
+    function _gamma_invalid_lik(θ, obs)
+        return exp(_gamma_meansd_loglik(θ, obs)) +
+            _gamma_meansd_loglik([-θ[1], θ[2]], obs)
+    end
+    function _truncated_invalid_lik(θ, obs, lower, upper)
+        return exp(_truncated_loglik(θ, obs, lower, upper)) +
+            _gamma_meanshape_loglik([-θ[1], θ[2]], obs)
     end
 
     function _frechet_mean(θ, scale)
@@ -460,11 +465,9 @@ module ADFixtures
                 "Weibull(mean, sd) loglik (near CV window edge)",
                 _weibull_meansd_loglik, [74.916, 1.079], reals,
             ),
-            # A negative mean, so the density is a constant 0 that never reaches
-            # `to_native`, and the gradient is zero.
             (
                 "Gamma(mean, sd) likelihood at invalid moments",
-                _gamma_meansd_lik, [-8.0, 3.0], reals,
+                _gamma_invalid_lik, [-8.0, 3.0], reals,
             ),
             ("Gamma(mean, sd) cdf", _gamma_meansd_cdf, [8.0, 3.0], reals),
             ("Beta(mean, sd) cdf", _beta_meansd_cdf, [0.3, 0.1], props),
@@ -509,18 +512,18 @@ module ADFixtures
                 "truncated(Gamma(mean, shape)) both", _truncated_loglik,
                 [8.0, 3.0], _truncation(2.0, 30.0),
             ),
-            # The same at a negative mean: `-Inf` with a zero gradient.
+            # The same at a negative mean.
             (
                 "truncated(Gamma(mean, shape)) below at invalid moments",
-                _truncated_loglik, [-8.0, 3.0], _truncation(2.0, nothing),
+                _truncated_invalid_lik, [-8.0, 3.0], _truncation(2.0, nothing),
             ),
             (
                 "truncated(Gamma(mean, shape)) above at invalid moments",
-                _truncated_loglik, [-8.0, 3.0], _truncation(nothing, 30.0),
+                _truncated_invalid_lik, [-8.0, 3.0], _truncation(nothing, 30.0),
             ),
             (
                 "truncated(Gamma(mean, shape)) both at invalid moments",
-                _truncated_loglik, [-8.0, 3.0], _truncation(2.0, 30.0),
+                _truncated_invalid_lik, [-8.0, 3.0], _truncation(2.0, 30.0),
             ),
             (
                 "Distributions.Frechet mean (gamma rule)", _frechet_mean,
@@ -670,9 +673,6 @@ module ADFixtures
     function reference_function_overrides()
         nb = "NegativeBinomial(mean, overdispersion)"
         glm = "GLM NegativeBinomial log loglik"
-        # `-Inf` at every point nearby, so its exponential is the constant 0.
-        gamma = "truncated(Gamma(mean, shape))"
-        density(args...) = exp(_truncated_loglik(args...))
         return Dict{String, Function}(
             "$nb loglik near Poisson" => _textbook_loglik,
             "$nb loglik at the Poisson" => _textbook_loglik,
@@ -681,9 +681,16 @@ module ADFixtures
             "$nb tails at the Poisson" => _textbook_tails,
             "$glm near Poisson" => _textbook_glm,
             "$glm at the Poisson" => _textbook_glm,
-            "$gamma below at invalid moments" => density,
-            "$gamma above at invalid moments" => density,
-            "$gamma both at invalid moments" => density,
+        )
+    end
+
+    # Where a compiled tape is replayed. The harness's own points for a Beta are
+    # mostly outside the moments it can have, or on their edge.
+    function replay_points()
+        return Dict(
+            "Beta(mean, sd) cdf" => [
+                [0.1, 0.05], [0.2, 0.3], [0.5, 0.2], [0.7, 0.1], [0.9, 0.25],
+            ],
         )
     end
 
