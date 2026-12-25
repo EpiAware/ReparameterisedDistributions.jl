@@ -297,35 +297,48 @@ function _negbin_loglik(y::Real, mean, a)
     return _negbin_logpdf(y, mean, a, _stirling_error(a), T)
 end
 
-# The same for one count, with its derivatives by the mean and `a`. The reverse
-# rules use it, because Enzyme and Mooncake are slow on a choice of formula.
-function _negbin_loglik_grad(y::Real, mean, a)
-    T = _negbin_type(mean, a, typeof(y))
-    val = _negbin_loglik(y, mean, a)
-    isfinite(val) || return val, zero(T), zero(T)
-    if _far_from_poisson(y, mean, a)
-        r, m = inv(a), a * mean
-        by_m = (y - m * r) / (m * (1 + m))
-        by_r = (iszero(y) ? zero(r) : digamma(y + r) - digamma(r)) - log1p(m)
-        return val, T(a * by_m), T(mean * by_m - r^2 * by_r)
-    end
-    by_eta, by_a = _negbin_log_slopes(y, log(mean), a, _stirling_error_slope(a))
-    by_mean = iszero(y) ? -inv(1 + a * mean) : by_eta / mean
-    return val, T(by_mean), T(by_a)
-end
-
+# A loop, because Enzyme reverse crashes on a `sum` over counts in a constant.
 function _negbin_loglik(y::AbstractArray, mean, a)
     T = _negbin_type(mean, a, eltype(y))
     (_valid_negbin(mean, a) && all(_is_count, y)) || return convert(T, -Inf)
+    total = zero(T)
     if _far_from_poisson(maximum(y; init = 0), mean, a)
         terms = _gamma_terms(mean, a)
-        return sum(
-            yi -> convert(T, _negbin_logpdf_gamma(yi, terms)), y;
-            init = zero(T)
-        )
+        for yi in y
+            total += convert(T, _negbin_logpdf_gamma(yi, terms))
+        end
+    else
+        start = _stirling_error(a)
+        for yi in y
+            total += _negbin_logpdf(yi, mean, a, start, T)
+        end
     end
-    start = _stirling_error(a)
-    return sum(yi -> _negbin_logpdf(yi, mean, a, start, T), y; init = zero(T))
+    return total
+end
+
+# The same for one count or several, with its derivatives by the mean and `a`.
+# The reverse rules use it, because Enzyme and Mooncake are slow on a choice of
+# formula. Enzyme needs it for one count only.
+function _negbin_loglik_grad(y, mean, a)
+    val = _negbin_loglik(y, mean, a)
+    T = typeof(val)
+    isfinite(val) || return val, zero(T), zero(T)
+    if _far_from_poisson(maximum(y; init = 0), mean, a)
+        r, m, n = inv(a), a * mean, length(y)
+        by_m = (sum(y; init = 0) - n * m * r) / (m * (1 + m))
+        digamma_r = digamma(r)
+        by_r = -n * log1p(m) + sum(y; init = zero(r)) do yi
+            iszero(yi) ? zero(r) : digamma(yi + r) - digamma_r
+        end
+        return val, T(a * by_m), T(mean * by_m - r^2 * by_r)
+    end
+    slope, by_mean, by_a = _stirling_error_slope(a), zero(T), zero(T)
+    for yi in y
+        by_eta, d_a = _negbin_log_slopes(yi, log(mean), a, slope)
+        by_mean += iszero(yi) ? -inv(1 + a * mean) : by_eta / mean
+        by_a += d_a
+    end
+    return val, T(by_mean), T(by_a)
 end
 
 function logpdf(d::_NegBinWrapper, y::Real)

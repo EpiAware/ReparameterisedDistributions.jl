@@ -77,6 +77,83 @@ end
     )
 end
 
+# The scenarios take their data as an argument. Enzyme compiles data that the
+# function refers to in other ways, which can crash it.
+@testitem "Data in a constant, a local and an argument under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using ADFixtures: Bernoulli, Beta, Exponential, Gamma, GLMDistribution,
+        InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
+        SkewNormal, Weibull, loglikelihood, logpdf, reparameterise, truncated
+
+    const COUNTS = [0, 3, 12, 5, 21]
+    const BINARY = [0, 1, 1, 0, 1]
+    const TIMES = [0.5, 3.0, 12.0, 5.0, 8.0]
+    const SHARES = [0.1, 0.3, 0.7, 0.5, 0.2]
+    const COVARIATES = [0.5 -0.2; -0.5 0.3; 0.1 0.8; 1.2 -0.4; -0.3 0.6]
+    data(::Type{<:Union{NegativeBinomial, Poisson}}) = COUNTS
+    data(::Type{Bernoulli}) = BINARY
+    data(::Type{Beta}) = SHARES
+    data(::Type) = TIMES
+
+    struct Whole{D, names} end
+    struct Cut{D, names} end
+    struct Regression{D, names} end
+    named(::Val{names}, p, skip) where {names} =
+        NamedTuple{names}(ntuple(i -> p[skip + i], Val(length(names))))
+    law(::Type{D}, ::Val{names}, p) where {D, names} =
+        reparameterise(D; named(Val(names), p, 0)..., check_args = false)
+    (::Whole{D, names})(p, y) where {D, names} =
+        loglikelihood(law(D, Val(names), p), y)
+    function (::Cut{D, names})(p, y) where {D, names}
+        d = truncated(law(D, Val(names), p); upper = 1.2 * maximum(y))
+        return loglikelihood(d, y)
+    end
+    function (::Regression{D, names})(p, y) where {D, names}
+        others = named(Val(names), p, 2)
+        return logpdf(GLMDistribution(D, COVARIATES, p[1:2]; others...), y)
+    end
+
+    function check(score, ::Type{D}, p) where {D}
+        constant(p) = score(p, data(D))
+        y = copy(data(D))
+        captured(p) = score(p, y)
+        ref = ForwardDiff.gradient(captured, p)
+        @test all(isfinite, ref)
+        for mode in (Enzyme.Forward, Enzyme.Reverse)
+            @test only(Enzyme.gradient(mode, constant, p)) ≈ ref
+            @test only(Enzyme.gradient(mode, Enzyme.Const(captured), p)) ≈ ref
+            @test first(Enzyme.gradient(mode, score, p, Enzyme.Const(y))) ≈ ref
+        end
+        return nothing
+    end
+
+    ms = (:mean, :sd)
+    @testset "$D $names" for (D, names, p) in (
+            (NegativeBinomial, (:mean, :overdispersion), [8.0, 0.5]),
+            (Gamma, ms, [8.0, 3.0]), (Gamma, (:mean, :shape), [8.0, 3.0]),
+            (Gamma, (:rate, :shape), [0.5, 3.0]),
+            (LogNormal, ms, [8.0, 3.0]), (Weibull, ms, [8.0, 3.0]),
+            (InverseGaussian, ms, [8.0, 3.0]), (Beta, ms, [0.3, 0.1]),
+            (
+                SkewNormal, (:centre, :mass_below_centre, :scale),
+                [8.0, 0.3, 3.0],
+            ),
+            (Exponential, (:mean,), [8.0]), (Exponential, (:rate,), [0.2]),
+        )
+        check(Whole{D, names}(), D, p)
+        # Distributions has no SkewNormal cdf.
+        D == SkewNormal || check(Cut{D, names}(), D, p)
+    end
+    @testset "GLM $D" for (D, names, p) in (
+            (Poisson, (), [0.3, -0.2]), (Bernoulli, (), [0.3, -0.2]),
+            (Normal, (:sd,), [0.3, -0.2, 1.5]),
+            (NegativeBinomial, (:overdispersion,), [0.3, -0.2, 0.5]),
+        )
+        check(Regression{D, names}(), D, p)
+    end
+end
+
 # A GLM whose sparse X depends on a parameter: Enzyme reverse mode cannot add
 # into a sparse shadow of X, so it raises a clear error rather than returning a
 # zero derivative for X. Forward mode differentiates it.

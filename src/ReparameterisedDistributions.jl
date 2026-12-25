@@ -42,7 +42,7 @@ using SpecialFunctions: digamma, loggamma
 
 # AD-safe density/CDF hooks and rebuilding a law from its numbers (which also
 # ensures EpiAwareADTools' Enzyme extension is loaded alongside this package).
-import EpiAwareADTools: map_params
+import EpiAwareADTools: map_params, truncated_ad_safe
 using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, ccdf_ad_safe,
     logccdf_ad_safe, pdf_ad_safe, primal
 
@@ -59,7 +59,8 @@ using Distributions: Distributions, Distribution, Bernoulli, Beta,
 # documents for a new multivariate distribution.
 import Distributions: _logpdf, _rand!
 # The links and stable log-sum terms of the GLM kernels (src/glm.jl).
-using LogExpFunctions: log1mexp, log1pexp, logistic, logit, logsubexp
+using LogExpFunctions: log1mexp, log1pexp, logaddexp, logistic, logit,
+    logsubexp
 
 # Register the standard EpiAware docstring conventions before any docstrings
 # are defined (see src/docstrings.jl).

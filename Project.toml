@@ -30,7 +30,7 @@ ReparameterisedDistributionsRootsExt = "Roots"
 ReparameterisedDistributionsTestExt = "Test"
 
 [sources]
-EpiAwareADTools = {rev = "e68050f9cbf5a19c4ac47419dc7858153b267ead", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+EpiAwareADTools = {rev = "47c66224f70e08388ffecfef80064b6e1c9517c5", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 
 [compat]
 ChainRulesCore = "1"
