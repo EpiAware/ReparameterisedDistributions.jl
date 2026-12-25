@@ -6,8 +6,7 @@
 # The implementation lives in a package extension, so `Test` stays a weak
 # dependency: the helper is only ever called from a test suite, which has
 # `Test` loaded already. The stub below is the fallback that extension's
-# more specific method takes over from by ordinary dispatch, exactly as
-# `_solve_moment_equation`'s stub is taken over by the Roots extension.
+# more specific method takes over from by ordinary dispatch.
 
 @doc raw"""
 

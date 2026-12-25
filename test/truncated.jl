@@ -46,7 +46,7 @@ end
 end
 
 @testitem "truncated and censored score many observations at once" begin
-    using ReparameterisedDistributions, Distributions, Roots
+    using ReparameterisedDistributions, Distributions
     using ReparameterisedDistributions: Reparameterised
     distributions = (
         reparameterise(Gamma; mean = 8.0, sd = 3.0),

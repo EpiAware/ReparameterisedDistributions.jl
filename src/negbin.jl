@@ -226,11 +226,25 @@ function _mean_overdispersion(
     dispersion, mean = d.vals
     return mean, inv(dispersion)
 end
+function _mean_overdispersion(
+        d::Reparameterised{NegativeBinomial, (:mean, :var)}
+    )
+    mean, var = d.vals
+    return mean, _overdispersion(mean, var)
+end
+# `abs` keeps a negative standard deviation invalid.
+function _mean_overdispersion(
+        d::Reparameterised{NegativeBinomial, (:mean, :sd)}
+    )
+    mean, sd = d.vals
+    return mean, _overdispersion(mean, sd * abs(sd))
+end
 
 # The density holds where the native parameters do not, so building one does not
 # need them.
-const _NegBinNames =
-    Union{Val{(:mean, :overdispersion)}, Val{(:dispersion, :mean)}}
+const _NegBinNames = Union{
+    Val{(:mean, :overdispersion)}, Val{(:dispersion, :mean)}, _NegBinSpread,
+}
 _check_conversion(::Type{NegativeBinomial}, ::_NegBinNames, vals) = nothing
 
 # `f(args...)`, which the ReverseDiff extension records as one step. A compiled

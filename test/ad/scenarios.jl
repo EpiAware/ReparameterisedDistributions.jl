@@ -131,6 +131,7 @@ end
     ms = (:mean, :sd)
     @testset "$D $names" for (D, names, p) in (
             (NegativeBinomial, (:mean, :overdispersion), [8.0, 0.5]),
+            (NegativeBinomial, ms, [8.0, 5.0]), (Normal, ms, [8.0, 3.0]),
             (Gamma, ms, [8.0, 3.0]), (Gamma, (:mean, :shape), [8.0, 3.0]),
             (Gamma, (:rate, :shape), [0.5, 3.0]),
             (LogNormal, ms, [8.0, 3.0]), (Weibull, ms, [8.0, 3.0]),

@@ -363,6 +363,64 @@ end
     @test c isa ContinuousUnivariateDistribution
 end
 
+@testitem "NegativeBinomial(mean, sd) and (mean, var)" begin
+    using ReparameterisedDistributions, Distributions
+
+    m, s = 8.0, 5.0
+    ref = reparameterise(
+        NegativeBinomial; mean = m, overdispersion = (s^2 - m) / m^2
+    )
+    ys = [0, 3, 8, 40]
+    for d in (
+            reparameterise(NegativeBinomial; mean = m, sd = s),
+            reparameterise(NegativeBinomial; mean = m, var = s^2),
+        )
+        @test mean(d) == m
+        @test std(d) ≈ s
+        @test logpdf.(d, ys) ≈ logpdf.(ref, ys)
+        @test loglikelihood(d, ys) ≈ loglikelihood(ref, ys)
+        @test logccdf.(d, ys) ≈ logccdf.(ref, ys)
+        @test quantile(d, 0.9) == quantile(ref, 0.9)
+        @test rand(d) isa Integer
+    end
+    # A variance at the mean is the Poisson, and one below it is no
+    # NegativeBinomial.
+    limit = reparameterise(NegativeBinomial; mean = 3.0, var = 3.0)
+    @test logpdf.(limit, ys) ≈ logpdf.(Poisson(3.0), ys)
+    for kw in ((; sd = 2.0), (; var = 4.0))
+        @test_throws "variance must be at least the mean" reparameterise(
+            NegativeBinomial; mean = m, kw...
+        )
+    end
+    for (mean, sd) in ((m, 2.0), (m, -5.0), (0.0, 1.0), (-m, 5.0), (m, Inf))
+        d = reparameterise(NegativeBinomial; mean, sd, check_args = false)
+        @test logpdf(d, 3) == -Inf
+        @test loglikelihood(d, ys) == -Inf
+        @test cdf(d, 3) == 0
+    end
+end
+
+@testitem "Normal(mean, sd) and (mean, var)" begin
+    using ReparameterisedDistributions, Distributions
+
+    ref = Normal(-8.0, 3.0)
+    for d in (
+            reparameterise(Normal; mean = -8.0, sd = 3.0),
+            reparameterise(Normal; mean = -8.0, var = 9.0),
+        )
+        @test native(d) == ref
+        @test logpdf(d, -4.0) == logpdf(ref, -4.0)
+        @test logcdf(d, -4.0) ≈ logcdf(ref, -4.0)
+        @test extrema(d) == (-Inf, Inf)
+        cut = truncated(d; lower = -9.0)
+        @test logpdf(cut, -4.0) ≈ logpdf(truncated(ref; lower = -9.0), -4.0)
+    end
+    for (mean, sd) in ((0.0, 0.0), (0.0, -1.0), (Inf, 1.0), (0.0, Inf))
+        d = reparameterise(Normal; mean, sd, check_args = false)
+        @test logpdf(d, 1.0) == -Inf
+    end
+end
+
 @testitem "NegativeBinomial: smaller overdispersion approaches the Poisson" begin
     using Distributions
 
@@ -510,14 +568,15 @@ end
 
     registered = _registered_pairs(RD.to_native)
 
-    # Only the fallback and the method for a variance have a `where`.
+    # Only the fallback and the method for a variance have a `where`. The
+    # NegativeBinomial has its own method for a variance.
     for f in (RD.to_native, RD.valid_moments)
         @test count(m -> m.module === RD && m.sig isa UnionAll, methods(f)) == 2
     end
 
     # Guard the guard: if the extraction above silently matched nothing, the
     # loop below would pass vacuously.
-    @test length(registered) == 12
+    @test length(registered) == 15
 
     # A `to_native` registered with no matching `valid_moments` compiles and
     # passes every check above: the 3-arg fallback reports it always valid,
@@ -526,8 +585,8 @@ end
 
     # One method gives a family with a `(:mean, :sd)` form its variance form.
     by_sd = [D for (D, names) in registered if names == (:mean, :sd)]
-    @test length(by_sd) == 5
-    append!(registered, [(D, (:mean, :var)) for D in by_sd])
+    @test length(by_sd) == 7
+    union!(registered, [(D, (:mean, :var)) for D in by_sd])
 
     for (D, names) in registered
         args = (Type{D}, Val{names}, NTuple{length(names), Float64})

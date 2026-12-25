@@ -47,11 +47,6 @@ const QA_CONFIG = (
     #      broken = false)             # true to quarantine a known ambiguity
     extensions = (
         (;
-            name = :ReparameterisedDistributionsRootsExt,
-            triggers = ("Roots",),
-            prefixes = ("ReparameterisedDistributions", "Roots"),
-        ),
-        (;
             name = :ReparameterisedDistributionsTestExt,
             triggers = ("Test",),
             prefixes = ("ReparameterisedDistributions", "Test"),

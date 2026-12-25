@@ -128,6 +128,35 @@ function valid_moments(
     return isfinite(mean) && isfinite(a) && mean >= 0 && a >= 0
 end
 
+# NegativeBinomial by its variance or standard deviation. The variance is
+#   var = mean + a * mean^2
+# so it cannot be below the mean. At the mean this is the Poisson.
+_overdispersion(mean, var) = (var - mean) / mean / mean
+
+function to_native(::Type{NegativeBinomial}, ::Val{(:mean, :var)}, vals)
+    mean, var = vals
+    a = _overdispersion(mean, var)
+    return to_native(NegativeBinomial, Val((:mean, :overdispersion)), (mean, a))
+end
+function to_native(::Type{NegativeBinomial}, ::Val{(:mean, :sd)}, vals)
+    mean, sd = vals
+    return to_native(NegativeBinomial, Val((:mean, :var)), (mean, sd^2))
+end
+
+function valid_moments(::Type{NegativeBinomial}, ::Val{(:mean, :var)}, vals)
+    mean, var = vals
+    return mean > 0 && var >= mean && isfinite(var)
+end
+function valid_moments(::Type{NegativeBinomial}, ::Val{(:mean, :sd)}, vals)
+    mean, sd = vals
+    return sd > 0 &&
+        valid_moments(NegativeBinomial, Val((:mean, :var)), (mean, sd^2))
+end
+
+const _NegBinSpread = Union{Val{(:mean, :sd)}, Val{(:mean, :var)}}
+_requirement(::Type{NegativeBinomial}, ::_NegBinSpread) =
+    ": the variance must be at least the mean"
+
 # NegativeBinomial by mean and dispersion, the reciprocal of overdispersion:
 #   var = mean + mean^2 / dispersion
 # The native `NegativeBinomial(r, p)` is reached directly: `r` is the
@@ -253,6 +282,22 @@ function valid_moments(::Type{Beta}, ::Val{(:mean, :sd)}, vals)
     (0 < mean < 1 && sd > 0) || return false
     nu = mean * (1 - mean) / sd^2 - 1
     return isfinite(nu) && nu > 0
+end
+
+# Normal by mean and standard deviation, its native parameters, so that a model
+# can change family without a change of names.
+function to_native(::Type{Normal}, ::Val{(:mean, :sd)}, vals)
+    mean, sd = vals
+    return Normal(mean, sd; check_args = false)
+end
+
+function valid_moments(::Type{Normal}, ::Val{(:mean, :sd)}, vals)
+    mean, sd = vals
+    return isfinite(mean) && isfinite(sd) && sd > 0
+end
+
+function parameter_support(::Type{Normal}, ::Val{(:mean, :sd)})
+    return (-Inf, Inf), (0.0, Inf)
 end
 
 # InverseGaussian by mean and standard deviation. The native

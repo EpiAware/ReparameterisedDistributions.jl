@@ -40,7 +40,7 @@ its keywords that way before dispatching.
 `solve_moment` is public but not exported, so import it by name.
 
 ```jldoctest
-julia> using ReparameterisedDistributions, Distributions, Roots
+julia> using ReparameterisedDistributions, Distributions
 
 julia> using ReparameterisedDistributions: solve_moment
 
@@ -93,19 +93,16 @@ function _differentiable_root(
     return s
 end
 
-# --- The solver seam ---------------------------------------------------------
+# The root on plain numbers, by a method that stays inside the bracket and needs
+# no first guess. On Julia 1.14 the simpler `find_zero` allocates and this does
+# not.
 #
-# The package extension on Roots adds a more specific method (`lo::Real,
-# hi::Real`), which then replaces this one.
-function _solve_moment_equation(f, lo, hi)
-    throw(
-        ArgumentError(
-            "this parameterisation is converted by a scalar root-find, " *
-                "and no solver backend is loaded; add Roots.jl to your " *
-                "project and `using Roots` to load " *
-                "ReparameterisedDistributionsRootsExt, which supplies it"
-        )
-    )
+# The inference barrier keeps the solver out of the code Enzyme compiles, which
+# fails on it in reverse mode on Julia 1.12, whatever rule marks the call.
+function _solve_moment_equation(f::F, lo, hi) where {F}
+    T = promote_type(float(typeof(lo)), float(typeof(hi)))
+    root = Base.inferencebarrier(solve)(ZeroProblem(f, (lo, hi)), A42())
+    return convert(T, root)::T
 end
 
 # --- The three ways a numeric conversion fails cleanly -----------------------

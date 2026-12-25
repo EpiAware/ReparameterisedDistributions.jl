@@ -1,5 +1,5 @@
 @testsnippet Tails begin
-    using ReparameterisedDistributions, Distributions, Roots
+    using ReparameterisedDistributions, Distributions
     laws = (
         reparameterise(Gamma; mean = 8.0, sd = 2.0),
         reparameterise(InverseGaussian; mean = 8.0, sd = 2.0),
