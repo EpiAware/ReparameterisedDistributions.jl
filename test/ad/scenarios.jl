@@ -104,8 +104,10 @@ end
         reparameterise(D; named(Val(names), p, 0)..., check_args = false)
     (::Whole{D, names})(p, y) where {D, names} =
         loglikelihood(law(D, Val(names), p), y)
-    (::Cut{D, names})(p, y) where {D, names} =
-        loglikelihood(truncated(law(D, Val(names), p); upper = 1.2maximum(y)), y)
+    function (::Cut{D, names})(p, y) where {D, names}
+        d = truncated(law(D, Val(names), p); upper = 1.2 * maximum(y))
+        return loglikelihood(d, y)
+    end
     function (::Regression{D, names})(p, y) where {D, names}
         others = named(Val(names), p, 2)
         return logpdf(GLMDistribution(D, COVARIATES, p[1:2]; others...), y)
