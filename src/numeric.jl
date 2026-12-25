@@ -96,8 +96,13 @@ end
 # The root on plain numbers, by a method that stays inside the bracket and needs
 # no first guess. On Julia 1.14 the simpler `find_zero` allocates and this does
 # not.
+#
+# The inference barrier keeps the solver out of the code Enzyme compiles, which
+# fails on it in reverse mode on Julia 1.12, whatever rule marks the call.
 function _solve_moment_equation(f::F, lo, hi) where {F}
-    return solve(ZeroProblem(f, (lo, hi)), A42())
+    T = promote_type(float(typeof(lo)), float(typeof(hi)))
+    root = Base.inferencebarrier(solve)(ZeroProblem(f, (lo, hi)), A42())
+    return convert(T, root)::T
 end
 
 # --- The three ways a numeric conversion fails cleanly -----------------------
