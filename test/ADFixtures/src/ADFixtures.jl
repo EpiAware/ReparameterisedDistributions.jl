@@ -202,6 +202,25 @@ module ADFixtures
         return sum(k -> logpdf(d, k), counts)
     end
 
+    # By the names most families share.
+    function _nbinom_meansd_loglik(θ, counts)
+        d = reparameterise(
+            NegativeBinomial; mean = θ[1], sd = θ[2], check_args = false
+        )
+        return sum(k -> logpdf(d, k) + logcdf(d, k), counts)
+    end
+    function _nbinom_meanvar_loglik(θ, counts)
+        d = reparameterise(
+            NegativeBinomial; mean = θ[1], var = θ[2], check_args = false
+        )
+        return loglikelihood(d, counts)
+    end
+    function _normal_meansd_loglik(θ, obs)
+        d = reparameterise(Normal; mean = θ[1], sd = θ[2], check_args = false)
+        return loglikelihood(d, obs) +
+            loglikelihood(truncated(d; lower = 0.0), obs)
+    end
+
     # Each count with its own mean and one overdispersion, as a model of a time
     # series has them.
     function _nbinom_own_means(θ, counts)
@@ -394,6 +413,18 @@ module ADFixtures
             (
                 "NegativeBinomial(dispersion, mean) loglik",
                 _nbinom_dispersion_loglik, [2.0, 10.0], counts,
+            ),
+            (
+                "NegativeBinomial(mean, sd) loglik", _nbinom_meansd_loglik,
+                [8.0, 5.0], counts,
+            ),
+            (
+                "NegativeBinomial(mean, var) loglik", _nbinom_meanvar_loglik,
+                [8.0, 25.0], counts,
+            ),
+            (
+                "Normal(mean, sd) loglik", _normal_meansd_loglik, [8.0, 3.0],
+                reals,
             ),
             (
                 "NegativeBinomial(mean, overdispersion) own means",

@@ -227,13 +227,17 @@ function _build(
         _valid(D, Val(cnames), pvals) || throw(
             DomainError(
                 pvals,
-                "invalid $(collect(cnames)) for $(D)"
+                "invalid $(collect(cnames)) for $(D)" *
+                    _requirement(D, Val(cnames))
             )
         )
         _check_conversion(D, Val(cnames), pvals)
     end
     return d
 end
+
+# What valid parameters need, where that is not plain from their names.
+_requirement(::Type, ::Val) = ""
 
 # A family whose density does not use the native distribution can skip this.
 function _check_conversion(::Type{D}, names::Val, vals) where {D}
@@ -466,7 +470,8 @@ Base.maximum(d::Reparameterised) = maximum(native(d))
 # These have the same support at any parameters, so they need no conversion and
 # answer at invalid ones too.
 const _FixedSupport = Union{
-    Beta, Exponential, Gamma, InverseGaussian, LogNormal, SkewNormal, Weibull,
+    Beta, Exponential, Gamma, InverseGaussian, LogNormal, Normal, SkewNormal,
+    Weibull,
 }
 Base.minimum(::Reparameterised{D}) where {D <: _FixedSupport} = minimum(D)
 Base.maximum(::Reparameterised{D}) where {D <: _FixedSupport} = maximum(D)

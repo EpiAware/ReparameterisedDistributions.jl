@@ -58,6 +58,10 @@ Truncating or censoring one also gives `-Inf`.
 | `Gamma` | `shape`, `rate` | `scale = 1 / rate`; the shape is native |
 | `NegativeBinomial` | `mean`, `overdispersion` | `var = mean + overdispersion · mean²` |
 | `NegativeBinomial` | `mean`, `dispersion` | `var = mean + mean² / dispersion`, the reciprocal convention |
+| `NegativeBinomial` | `mean`, `sd` | `overdispersion = (var − mean) / mean²`; the variance must be at least the mean |
+| `NegativeBinomial` | `mean`, `var` | as above, given the variance |
+| `Normal` | `mean`, `sd` | both are native |
+| `Normal` | `mean`, `var` | as above, given the variance |
 | `Exponential` | `mean` | the mean is the native scale |
 | `Exponential` | `rate` | `scale = 1 / rate` |
 | `SkewNormal` | `centre`, `scale`, `mass_below_centre` | `alpha = tan(π · (1/2 − mass_below_centre))` |

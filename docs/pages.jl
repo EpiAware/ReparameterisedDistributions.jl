@@ -41,7 +41,6 @@ pages = [
             "Enzyme" => "extensions/enzyme.md",
             "Mooncake" => "extensions/mooncake.md",
             "ReverseDiff" => "extensions/reverse-diff.md",
-            "Roots" => "extensions/roots.md",
             "Test" => "extensions/test.md",
         ],
     ],

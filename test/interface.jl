@@ -29,7 +29,7 @@
 end
 
 @testitem "test_reparameterisation covers every registered family" begin
-    using Distributions, Roots
+    using Distributions
     using ReparameterisedDistributions: test_reparameterisation
 
     # Every registered (family, names) pair, with a valid point and the
@@ -62,6 +62,13 @@ end
             NegativeBinomial, (:dispersion, :mean), (2.0, 10.0),
             ((-2.0, 10.0), (2.0, -10.0)),
         ),
+        (NegativeBinomial, (:mean, :sd), (8.0, 5.0), ((8.0, 2.0), (8.0, -5.0))),
+        (
+            NegativeBinomial, (:mean, :var), (8.0, 25.0),
+            ((8.0, 7.9), (-8.0, 25.0)),
+        ),
+        (Normal, (:mean, :sd), (-8.0, 3.0), ((8.0, -3.0), (Inf, 3.0))),
+        (Normal, (:mean, :var), (-8.0, 9.0), ((8.0, -9.0), (NaN, 9.0))),
         (
             SkewNormal, (:centre, :mass_below_centre, :scale), (0.0, 0.3, 1.0),
             ((0.0, 0.0, 1.0), (0.0, 0.3, -1.0)),
@@ -82,7 +89,7 @@ end
 
     # Guard the guard: one case per registered pair, so a family added
     # without a case here fails this count rather than going unchecked.
-    @test length(cases) == 17
+    @test length(cases) == 21
 
     for (D, names, vals, invalid) in cases
         test_reparameterisation(D, names, vals; invalid = invalid)
@@ -261,7 +268,7 @@ end
     )
     # Its density needs no conversion, so it once built this without an error.
     @test_throws "or by mean and overdispersion" reparameterise(
-        NegativeBinomial; mean = 8.0, var = 30.0
+        NegativeBinomial; mean = 8.0, shape = 2.0
     )
     @test_throws "the family has none" reparameterise(Rayleigh; mean = 1.0)
     @test_throws "by mean and sd (or var) is" reparameterise(

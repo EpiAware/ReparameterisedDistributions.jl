@@ -8,7 +8,6 @@ using BenchmarkTools
 using ReparameterisedDistributions
 using Distributions
 # Loads the solver extension that the Weibull conversion needs.
-using Roots: Roots
 
 const SUITE = BenchmarkGroup()
 

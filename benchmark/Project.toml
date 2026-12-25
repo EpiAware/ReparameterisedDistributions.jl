@@ -6,7 +6,6 @@ Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 ReparameterisedDistributions = "7cd6e41d-e337-45a7-b8fc-acb99a44bf42"
-Roots = "f2b01f46-fcfa-551c-844a-d8ac1e96c665"
 
 [sources]
 ADFixtures = {path = "../test/ADFixtures"}
@@ -19,4 +18,3 @@ BenchmarkTools = "1"
 Distributions = "0.25"
 EpiAwareADTools = "0.2.5"
 EpiAwarePackageTools = "0.6"
-Roots = "2.2, 3"

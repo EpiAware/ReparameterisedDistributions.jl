@@ -61,6 +61,8 @@ import Distributions: _logpdf, _rand!
 # The links and stable log-sum terms of the GLM kernels (src/glm.jl).
 using LogExpFunctions: log1mexp, log1pexp, logaddexp, logistic, logit,
     logsubexp
+# The root-find of the conversions with no formula (src/numeric.jl).
+using Roots: A42, ZeroProblem, solve
 
 # Register the standard EpiAware docstring conventions before any docstrings
 # are defined (see src/docstrings.jl).
