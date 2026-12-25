@@ -82,8 +82,9 @@ end
 @testitem "Data in a constant, a local and an argument under Enzyme" tags = [
     :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
 ] setup = [ADHelpers] begin
-    using Distributions
-    using ReparameterisedDistributions: GLMDistribution, reparameterise
+    using ADFixtures: Bernoulli, Beta, Exponential, Gamma, GLMDistribution,
+        InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
+        SkewNormal, Weibull, loglikelihood, logpdf, reparameterise, truncated
 
     const COUNTS = [0, 3, 12, 5, 21]
     const BINARY = [0, 1, 1, 0, 1]
