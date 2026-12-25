@@ -10,8 +10,8 @@
 module ReparameterisedDistributionsTestExt
 
 import ReparameterisedDistributions: test_reparameterisation
-using ReparameterisedDistributions: native, reparameterise, to_native,
-    valid_moments
+using ReparameterisedDistributions: native, parameter_support,
+    reparameterise, to_native, valid_moments
 using Distributions: Distributions, Distribution, logpdf, mean, params, pdf,
     std, var
 using Random: Xoshiro
@@ -55,9 +55,16 @@ function test_reparameterisation(
         @test v isa Bool
         @test v === true
 
+        # One `(lo, hi)` per name, a non-empty interval, holding the valid
+        # point given.
+        ps = parameter_support(D, Val(names))
+        @test length(ps) == length(names)
+        @test all(((lo, hi),) -> lo < hi, ps)
+        @test all((((lo, hi), x),) -> lo <= x <= hi, zip(ps, pvals))
+
         # The conversion is inferred to a concrete distribution of the
-        # family, and never admits `nothing`. This is the invariant #86
-        # rests on: a call site that bound a `Union{Nothing, D}`-typed
+        # family, and never admits `nothing`. This invariant matters:
+        # a call site that bound a `Union{Nothing, D}`-typed
         # conversion result gave a silently wrong reverse-mode gradient.
         # `@inferred` on the density cannot see it — union-splitting
         # narrows the outer return type back to a concrete `Float64` on

@@ -19,10 +19,11 @@ using ReparameterisedDistributions, Distributions
 | [`to_native`](@ref) | `(::Type{D}, ::Val{names}, vals)` | a concrete `D` | only once the predicate has passed |
 
 Both are public, not exported, and both take the same three arguments.
+A third public hook, [`parameter_support`](@ref), gives each parameter's `(lo, hi)` interval for fitting packages, and needs a method only when a parameter is not positive.
 
-`D` is the distribution type being converted to, any subtype of `Distributions.Distribution` defined in this package, in Distributions.jl, or in your own.
-`names` is the tuple of alternative parameter names, carried as a `Val` so the pair is resolved at compile time rather than by comparing symbols at run time.
-`vals` is the alternative parameter values, in `names` order, already promoted to a common floating-point type.
+The first, `D`, is the distribution type being converted to, any subtype of `Distributions.Distribution` defined in this package, in Distributions.jl, or in your own.
+The second, `names`, is the tuple of alternative parameter names, carried as a `Val` so the pair is resolved at compile time rather than by comparing symbols at run time.
+The third, `vals`, holds the alternative parameter values, in `names` order, already promoted to a common floating-point type.
 
 Every call site in the package (`reparameterise`, `native`, `logpdf`, `pdf`, `loglikelihood` and the REPL `show` method) checks the predicate and then, separately, calls the conversion.
 Nothing calls the conversion without checking first.
@@ -60,6 +61,8 @@ Register both methods under the **sorted** names.
 For `NegativeBinomial` by dispersion and mean the canonical order is `(:dispersion, :mean)`, and for `Gamma` by shape and rate it is `(:rate, :shape)`, however the user types the keywords.
 
 `params` reports the values in that same sorted order.
+
+A family registered by `(:mean, :sd)` can also be given by `mean` and `var`, with no further methods.
 
 ## A worked example
 
@@ -119,9 +122,9 @@ end
 ```
 
 The root-find runs on the parameters stripped to their primal type, and the exact derivative is recovered afterwards by an implicit-function-theorem correction, so the conversion stays differentiable whatever the solver returns.
-`valid_moments` carries an extra duty here: it must also exclude requests the bracket cannot answer, so the solver is never reached with them.
+The predicate `valid_moments` carries an extra duty here: it must also exclude requests the bracket cannot answer, so the solver is never reached with them.
 
-`Weibull` by mean and standard deviation is the worked example in the package itself (`src/families.jl`), and the solver backend is supplied by a package extension, so a numeric family needs `Roots` loaded.
+`Weibull` by mean and standard deviation (`src/families.jl`) gets its derivative in the same way, but starts from a formula close to the root, so it needs no solver and is faster.
 
 ## Testing a registration
 
@@ -153,7 +156,6 @@ Without one, nothing checks that the guard guards, and a family that registered 
 ### From your own package
 
 Add `Test` to your test environment, and call the suite from your own testset.
-A registration that needs a root-find also needs `Roots` there.
 
 ```julia
 using Test, Distributions, ReparameterisedDistributions

@@ -1,10 +1,39 @@
+@testitem "parameter_support gives each parameter's interval" begin
+    using ReparameterisedDistributions, Distributions
+    using ReparameterisedDistributions: ReparameterisedDistributions as RD,
+        parameter_support
+
+    @test parameter_support(Gamma, Val((:mean, :sd))) ==
+        ((0.0, Inf), (0.0, Inf))
+    @test parameter_support(Beta, Val((:mean, :sd))) ==
+        ((0.0, 1.0), (0.0, Inf))
+    @test parameter_support(Beta, Val((:mean, :var))) ==
+        ((0.0, 1.0), (0.0, Inf))
+    @test parameter_support(
+        SkewNormal, Val((:centre, :mass_below_centre, :scale))
+    ) == ((-Inf, Inf), (0.0, 1.0), (0.0, Inf))
+
+    @test parameter_support(Exponential, Val((:mean,))) == ((0.0, Inf),)
+
+    # A family whose mean can be negative, given the variance instead.
+    struct Level <: ContinuousUnivariateDistribution end
+    RD.parameter_support(::Type{Level}, ::Val{(:mean, :sd)}) =
+        ((-Inf, Inf), (0.0, Inf))
+    @test parameter_support(Level, Val((:mean, :var))) ==
+        ((-Inf, Inf), (0.0, Inf))
+
+    d = reparameterise(NegativeBinomial; mean = 5.0, dispersion = 2.0)
+    @test parameter_support(d) == ((0.0, Inf), (0.0, Inf))
+    @test (@inferred parameter_support(d)) isa
+        NTuple{2, Tuple{Float64, Float64}}
+end
+
 @testitem "test_reparameterisation covers every registered family" begin
-    using Distributions, Roots
+    using Distributions
     using ReparameterisedDistributions: test_reparameterisation
 
     # Every registered (family, names) pair, with a valid point and the
-    # invalid points its guard has to reject. `Roots` is loaded so the two
-    # Weibull pairs, whose conversion is a root-find, have a solver.
+    # invalid points its guard has to reject.
     #
     # Whatever a later family adds, it belongs here too: this is the same
     # call an external package makes to check its own registration, so
@@ -24,14 +53,22 @@
         (Gamma, (:mean, :shape), (8.0, 3.0), ((8.0, -3.0), (-8.0, 3.0))),
         (Gamma, (:rate, :shape), (0.5, 2.0), ((-0.5, 2.0), (0.5, -2.0))),
         (Exponential, (:rate,), (0.5,), ((-0.5,), (0.0,))),
+        (Exponential, (:mean,), (2.0,), ((-2.0,), (0.0,))),
         (
             NegativeBinomial, (:mean, :overdispersion), (10.0, 0.1),
-            ((10.0, 0.0), (-10.0, 0.1)),
+            ((10.0, -0.1), (-10.0, 0.1)),
         ),
         (
             NegativeBinomial, (:dispersion, :mean), (2.0, 10.0),
             ((-2.0, 10.0), (2.0, -10.0)),
         ),
+        (NegativeBinomial, (:mean, :sd), (8.0, 5.0), ((8.0, 2.0), (8.0, -5.0))),
+        (
+            NegativeBinomial, (:mean, :var), (8.0, 25.0),
+            ((8.0, 7.9), (-8.0, 25.0)),
+        ),
+        (Normal, (:mean, :sd), (-8.0, 3.0), ((8.0, -3.0), (Inf, 3.0))),
+        (Normal, (:mean, :var), (-8.0, 9.0), ((8.0, -9.0), (NaN, 9.0))),
         (
             SkewNormal, (:centre, :mass_below_centre, :scale), (0.0, 0.3, 1.0),
             ((0.0, 0.0, 1.0), (0.0, 0.3, -1.0)),
@@ -52,7 +89,7 @@
 
     # Guard the guard: one case per registered pair, so a family added
     # without a case here fails this count rather than going unchecked.
-    @test length(cases) == 16
+    @test length(cases) == 21
 
     for (D, names, vals, invalid) in cases
         test_reparameterisation(D, names, vals; invalid = invalid)
@@ -96,29 +133,11 @@ end
     using Distributions
     using ReparameterisedDistributions: to_native
 
-    # `test_reparameterisation` exists to catch two mistakes a valid point
-    # alone never reveals: a registration reachable only under the wrong
-    # (unsorted) name order, and a `to_native` whose return type admits
-    # `nothing` (the #86 defect). This checks the two predicates the
-    # helper itself uses to catch them (dispatch reachability via
-    # `which`, and `Nothing`-admission via `Base.return_types`), on a
-    # deliberately mis-registered pair, rather than running the full
-    # helper and inspecting whether it failed.
-    #
-    # Running the helper and catching its own `@test` failures was tried
-    # first, isolating them on a private `Test.DefaultTestSet` via
-    # `Test.push_testset`/`Test.pop_testset`. Those two are unexported
-    # internals, and Julia's `@testset` macro itself has no public way to
-    # ask "did this nested block fail" without them: a custom
-    # `AbstractTestSet` needs the very same internals to record itself
-    # into its parent (see `Test.finish`'s own docstring), and a nested,
-    # type-inheriting `@testset` (Julia always gives an untyped nested
-    # `@testset` its parent's type) means every `@test` inside
-    # `test_reparameterisation` would need that propagation to be
-    # visible at all. That approach broke under a Julia prerelease whose
-    # `Test` had renamed or dropped `push_testset`. Asserting the
-    # predicates directly needs nothing from `Test` beyond ordinary
-    # `@test`, so it cannot break the same way again.
+    # `test_reparameterisation` catches two mistakes that a valid point does not
+    # show: names registered in the wrong order, and a `to_native` that can
+    # return `nothing`. This runs its two checks on a pair with those mistakes.
+    # It does not run the helper itself, because catching a failed `@test` needs
+    # internals of `Test` that change between Julia versions.
 
     # Guard the guard: a pair already known to pass the suite should
     # pass both predicates directly, too.
@@ -165,9 +184,8 @@ end
     end
 
     # `Laplace(mean, var)` is not registered by this package either.
-    # `to_native` here is exactly the #86 shape: a branch that can return
-    # `nothing`, so its inferred return type is a `Union` even though this
-    # particular call (`var = 2.0 > 0`) never actually takes that branch.
+    # `to_native` here has a branch that can return `nothing`, so its inferred
+    # return type is a `Union`, although this call never takes that branch.
     function ReparameterisedDistributions.valid_moments(
             ::Type{Laplace}, ::Val{(:mean, :var)}, vals
         )
@@ -214,5 +232,57 @@ end
         msg = sprint(showerror, e)
         @test occursin("Test", msg)
         @test occursin("ReparameterisedDistributionsTestExt", msg)
+    end
+end
+
+@testitem "A family registered by its sd can be given its variance" begin
+    using ReparameterisedDistributions, Distributions
+
+    function ReparameterisedDistributions.valid_moments(
+            ::Type{Logistic}, ::Val{(:mean, :sd)}, vals
+        )
+        return last(vals) > 0
+    end
+    function ReparameterisedDistributions.to_native(
+            ::Type{Logistic}, ::Val{(:mean, :sd)}, vals
+        )
+        mean, sd = vals
+        return Logistic(mean, sd * sqrt(3) / pi; check_args = false)
+    end
+
+    d = reparameterise(Logistic; mean = 1.0, var = 4.0)
+    @test mean(d) ≈ 1
+    @test var(d) ≈ 4
+    @test_throws DomainError reparameterise(Logistic; mean = 1.0, var = -4.0)
+    bad = reparameterise(Logistic; mean = 1.0, var = -4.0, check_args = false)
+    @test logpdf(bad, 1.0) == -Inf
+end
+
+@testitem "An unregistered name lists the ones that exist" begin
+    using ReparameterisedDistributions, Distributions
+    @test_throws "given by mean, or by rate" reparameterise(
+        Exponential; std = 8.0
+    )
+    @test_throws "mean and shape, or by mean and var" reparameterise(
+        Gamma; mean = 8.0, std = 3.0
+    )
+    # Its density needs no conversion, so it once built this without an error.
+    @test_throws "or by mean and overdispersion" reparameterise(
+        NegativeBinomial; mean = 8.0, shape = 2.0
+    )
+    @test_throws "the family has none" reparameterise(Rayleigh; mean = 1.0)
+    @test_throws "by mean and sd (or var) is" reparameterise(
+        Rayleigh; mean = 1.0, var = 4.0
+    )
+end
+
+@testitem "A truncated, censored or shifted template is refused" begin
+    using ReparameterisedDistributions, Distributions
+    shifted(d; upper) = upper + 2 * d
+    for cut in (truncated, censored, shifted)
+        template = cut(Gamma(2.0, 1.0); upper = 10.0)
+        @test_throws "reparameterise the distribution first" reparameterise(
+            template; mean = 8.0, sd = 2.0
+        )
     end
 end

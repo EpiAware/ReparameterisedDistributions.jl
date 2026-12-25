@@ -6,10 +6,9 @@
 # The implementation lives in a package extension, so `Test` stays a weak
 # dependency: the helper is only ever called from a test suite, which has
 # `Test` loaded already. The stub below is the fallback that extension's
-# more specific method takes over from by ordinary dispatch, exactly as
-# `_solve_moment_equation`'s stub is taken over by the Roots extension.
+# more specific method takes over from by ordinary dispatch.
 
-@doc raw"
+@doc raw"""
 
 Check a registered (family, parameter-name) pair against the whole
 registration contract.
@@ -55,7 +54,7 @@ test_reparameterisation(Gamma, (:mean, :sd), (8.0, 3.0);
 # See also
 - [`to_native`](@ref): one of the two hooks this checks.
 - [`valid_moments`](@ref): the other.
-"
+"""
 function test_reparameterisation(::Type{D}, names, vals; kwargs...) where {D}
     throw(
         ArgumentError(

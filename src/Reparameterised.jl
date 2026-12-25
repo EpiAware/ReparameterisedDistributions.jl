@@ -1,4 +1,4 @@
-@doc raw"
+@doc raw"""
 
 A native distribution family stood up under an alternative parameterisation.
 
@@ -17,7 +17,7 @@ conversion is resolved at compile time.
 
 # See also
 - [`reparameterise`](@ref): the public constructor.
-"
+"""
 struct Reparameterised{
         D, names, N, T <: Real, F <: VariateForm,
         S <: ValueSupport,
@@ -38,46 +38,34 @@ function _reparameterised(
     return Reparameterised{D, names, length(vals), eltype(vals), F, S}(vals)
 end
 
-@doc raw"
+@doc raw"""
 
 Wrap `dist_or_type` so that the keyword parameters given here are its parameters.
 
-The keywords name an alternative parameterisation of the family, and the wrapper
-converts to the native family internally through an exact closed form. The
-result is a `Distribution`, so it evaluates and samples exactly as the native
-distribution does and can be used directly on the left of a `~` in a
-probabilistic model.
+The keywords name an alternative parameterisation of the family. The wrapper
+converts to the native family, by a formula where there is one and by a numeric
+solve otherwise (`Weibull`). The result is a `Distribution`, so it can be used
+on the right of a `~` in a probabilistic model.
 
-The point of the wrapper is that the alternative parameters remain *the*
-parameters: `params` reports them, and the ecosystem's parameter introspection
-places a prior on them, rather than on the native parameters that merely imply
-them. A prior on a delay's mean cannot be expressed through a native
-`Gamma(shape, scale)` leaf, because independent priors on `shape` and `scale` do
-not compose into a prior on the mean.
+`params` reports the alternative parameters, so priors are placed on them and
+not on the native ones. Independent priors on a `Gamma`'s shape and scale do not
+give a chosen prior on its mean.
 
-Pass either the family (`LogNormal`) or an instance of it, whose parameter values
-are ignored — only its family is taken. The keywords are order-insensitive, as
-keywords are everywhere else.
+Pass the family (`LogNormal`) or an instance of it, whose parameter values are
+ignored. The keywords can be in any order.
 
 # Arguments
 - `dist_or_type`: the native family to wrap, as a type or an instance.
-- `check_args`: whether to reject invalid parameters at construction. Left on by
-  default. A sampler exploring an unconstrained parameter turns it off: an
-  invalid proposal then gives `-Inf` for `logpdf`, `logcdf`, `logccdf`, and
-  `loglikelihood`, and `0` for `pdf`, `cdf`, and `ccdf`, rather than an
-  exception raised in the middle of a gradient. Moments and summary methods
-  (`mean`, `var`, `quantile`, `rand`, `mode`, and companions) still convert
-  through `native`, so an invalid distribution has no moments, quantile, or
-  draw, and asking for one raises.
+- `check_args`: whether to reject invalid parameters at construction, `true` by
+  default. Turn it off for a sampler that can propose invalid parameters.
+  `logpdf`, `logcdf`, `logccdf` and `loglikelihood` are then `-Inf`, and `pdf`,
+  `cdf` and `ccdf` are `0`. Everything else, such as `mean`, `quantile` and
+  `rand`, raises an error.
 - `alt_params`: the alternative parameters, as keywords.
 
 !!! note
-    `params` reports the moments, so the usual
-    `typeof(d)(params(d)...)` idiom does not rebuild one of these — the family
-    and the parameter names live in type parameters. Rebuild through
-    `reparameterise` instead. Generic code relying on that idiom will raise
-    rather than silently misbehave. For the native parameters — the ones the
-    wrapped family was actually built from — use `params(native(d))`.
+    `typeof(d)(params(d)...)` raises an error for one of these. Rebuild it
+    with `reparameterise`. For the native parameters use `params(native(d))`.
 
 # Examples
 ```jldoctest
@@ -97,7 +85,7 @@ julia> round.(params(native(d)); digits = 4)
 
 # See also
 - [`native`](@ref): the native distribution a wrapper converts to.
-"
+"""
 function reparameterise(
         ::Type{D}; check_args::Bool = true,
         alt_params...
@@ -105,35 +93,43 @@ function reparameterise(
     nt = values(alt_params)
     isempty(nt) && throw(
         ArgumentError(
-            "reparameterise($(D)) needs the alternative parameters as keywords, " *
-                "e.g. reparameterise($(D); mean = 8.0, sd = 2.0)"
+            "reparameterise($(D)) needs the alternative parameters " *
+                "as keywords, e.g. " *
+                "reparameterise($(D); mean = 8.0, sd = 2.0)"
         )
     )
     return _build(D, Val(keys(nt)), Tuple(nt); check_args = check_args)
 end
 
+function reparameterise(
+        ::Union{
+            Truncated, Distributions.Censored, Distributions.AffineDistribution,
+        }; kwargs...
+    )
+    throw(
+        ArgumentError(
+            "reparameterise the distribution first, and truncate, censor, " *
+                "shift or scale the result, e.g. " *
+                "truncated(reparameterise(Gamma; mean = 8.0, sd = 2.0); " *
+                "upper = 10.0)"
+        )
+    )
+end
 function reparameterise(d::Distribution; kwargs...)
     return reparameterise(Base.typename(typeof(d)).wrapper; kwargs...)
 end
 
-@doc raw"
+@doc raw"""
 
 Scale `d`'s named parameter by `factor`, holding the others fixed.
 
-Routes through whichever moment parameterisation `d` was itself built under —
-the registered `names` its type already carries — so scaling a mean (or any
-other registered parameter) has one home rather than a caller hand-rebuilding
-the wrapper from `params(d)`. An affine transform is not a substitute: for a
-discrete family such as `NegativeBinomial`, scaling the native support does not
-scale the mean cleanly, so the scaling has to happen in moment coordinates and
-convert back through the family's own closed form.
+The parameters are the ones `d` was built with. Scaling a mean this way keeps a
+discrete family such as `NegativeBinomial` discrete, which scaling its values
+would not.
 
-`parameter` must be one of `d`'s registered names, or this throws a
-`DomainError` rather than silently applying the factor under different
-semantics. `d` must itself be a [`Reparameterised`](@ref) distribution — a
-native, unwrapped `Distribution` has no registered parameterisation to route
-through and is rejected with an `ArgumentError` naming the family to wrap
-first.
+`parameter` must be one of `d`'s parameters, and `d` must be a
+[`Reparameterised`](@ref) distribution. Anything else raises an
+`ArgumentError`.
 
 # Arguments
 - `d`: the distribution to rescale.
@@ -153,15 +149,14 @@ julia> mean(rescale(d, 2.0))
 
 # See also
 - [`reparameterise`](@ref): the constructor `rescale` rebuilds through.
-"
+"""
 function rescale(
         d::Reparameterised{D, names}, factor::Real;
         parameter::Symbol = :mean, check_args::Bool = true
     ) where {D, names}
     idx = findfirst(==(parameter), names)
     idx === nothing && throw(
-        DomainError(
-            parameter,
+        ArgumentError(
             "$(D) is not registered by a `$(parameter)` parameter; the " *
                 "registered parameters are $(names)"
         )
@@ -180,7 +175,8 @@ function rescale(
     throw(
         ArgumentError(
             "rescale needs a distribution built by `reparameterise`, which " *
-                "fixes the registered parameterisation to route through; wrap " *
+                "fixes the registered parameterisation to route " *
+                "through; wrap " *
                 "$(Base.typename(typeof(d)).wrapper) first, e.g. " *
                 "rescale(reparameterise($(Base.typename(typeof(d)).wrapper); " *
                 "mean = ..., ...), $(factor))"
@@ -188,17 +184,18 @@ function rescale(
     )
 end
 
-# Keyword arguments are order-insensitive everywhere else in Julia, but `keys` of
-# a keyword NamedTuple preserves the CALL-SITE order and the conversions dispatch
-# on those names. Sort into a canonical order so that
+# Keyword arguments are order-insensitive everywhere else in Julia, but `keys`
+# of a keyword NamedTuple preserves the CALL-SITE order and the conversions
+# dispatch on those names. Sort into a canonical order so that
 # `reparameterise(LogNormal; sd = 2.0, mean = 8.0)` means what
 # `reparameterise(LogNormal; mean = 8.0, sd = 2.0)` means.
 #
 # Generated, so the sort happens once at compile time from the names alone and
-# the emitted code is a bare tuple permutation. Sorting at run time would compare
-# `Symbol`s, and comparing `Symbol`s goes through a `ccall` (`jl_symbol_name`)
-# that Mooncake cannot differentiate — and this sits on the sampler's hot path,
-# because a model reconstructs the distribution at every gradient evaluation.
+# the emitted code is a bare tuple permutation. Sorting at run time would
+# compare `Symbol`s, and comparing `Symbol`s goes through a `ccall`
+# (`jl_symbol_name`) that Mooncake cannot differentiate — and this sits on the
+# sampler's hot path, because a model reconstructs the distribution at every
+# gradient evaluation.
 @generated function _canonical(::Val{names}, vals::Tuple) where {names}
     p = sortperm(collect(names))
     sorted = Tuple(collect(names)[p])
@@ -206,30 +203,20 @@ end
     return :(($(QuoteNode(sorted)), $permuted))
 end
 
-# Shared construction path: `reparameterise` is the front door, the ecosystem's
-# leaf-rebuild hook calls this with the names already fixed. Both go through
-# here, so both canonicalise and promote alike — a leaf rebuilt from an
-# `Int`/`Float64` mix must not end up with an abstract `NTuple{2, Real}` field,
-# which would be boxed, type-unstable and hostile to a gradient.
+# The construction shared by `reparameterise` and `rescale`. It sorts the names
+# and promotes the values, so a mix of `Int` and `Float64` is stored as one
+# concrete type.
 #
-# `names` arrives as a `Val`, not a bare `Tuple{Vararg{Symbol}}`, and that is
-# not stylistic: `Val(runtime_tuple)` cannot be inferred concretely from a
-# plain tuple argument — the value only becomes a type parameter if the
-# CALLER already carried it as one (which `reparameterise` does, via the
-# kwcall specialising on the keyword names) and passes it through as `Val`.
-# Accepting the bare tuple here, and calling `Val(names)` on it inside the
-# function body, was exactly that mistake: `Reparameterised`'s own `names`,
-# `N` and `T` type parameters came back uninferred (`@inferred` on
-# `reparameterise` failed) for any call that was not fully constant-folded —
-# a real risk under AD, where the surrounding tape rarely preserves the
-# constant propagation a bare literal call gets at the top level.
+# `names` is a `Val` because the names are type parameters of the result, which
+# cannot be inferred from a plain tuple.
 function _build(
         ::Type{D}, ::Val{names},
         vals::Tuple{Vararg{Real}}; check_args::Bool = true
     ) where {D, names}
     length(names) == length(vals) || throw(
         ArgumentError(
-            "expected one value per parameter name, got $(length(names)) names " *
+            "expected one value per parameter name, got " *
+                "$(length(names)) names " *
                 "and $(length(vals)) values"
         )
     )
@@ -237,50 +224,42 @@ function _build(
     pvals = promote(map(float, cvals)...)
     d = _reparameterised(D, cnames, pvals)
     if check_args
-        valid_moments(D, Val(cnames), pvals) || throw(
+        _valid(D, Val(cnames), pvals) || throw(
             DomainError(
                 pvals,
-                "invalid $(collect(cnames)) for $(D)"
+                "invalid $(collect(cnames)) for $(D)" *
+                    _requirement(D, Val(cnames))
             )
         )
-        _check_native(to_native(D, Val(cnames), pvals))
+        _check_conversion(D, Val(cnames), pvals)
     end
     return d
 end
 
-# The docstring below must stay immediately adjacent to the function it
-# documents: even a comment between them silently detaches it (verified —
-# Aqua's undocumented-names check is what catches this).
-@doc raw"
+# What valid parameters need, where that is not plain from their names.
+_requirement(::Type, ::Val) = ""
+
+# A family whose density does not use the native distribution can skip this.
+function _check_conversion(::Type{D}, names::Val, vals) where {D}
+    return _check_native(to_native(D, names, vals))
+end
+
+# A comment between a docstring and its function detaches the docstring.
+@doc raw"""
 
 Whether a family's alternative parameters describe a member of the family,
 answered without converting or throwing.
 
-Checked BEFORE [`to_native`](@ref) at every call site, hot path and
-construction alike — a family's own `to_native` method assumes its input has
-already passed this check, and is free to build whatever it builds without
-guarding, so it always returns a concrete distribution rather than a
-`Union` of one and `nothing`. Keeping that return type concrete is not
-cosmetic: an AD-hot call site that instead bound a
-`Union{Nothing, <native type>}`-typed conversion result has produced a
-silently wrong reverse-mode gradient in this package before, with no error
-and no warning; a family's own math never has to defend against that on
-its own so long as it registers a truthful predicate here.
+Every method checks this before it calls [`to_native`](@ref), which can then
+assume valid parameters.
 
-`nothing` cannot be recovered from the native distribution's own type: some
-conversions are even in the invalid direction (the LogNormal and Gamma
-conversions square the standard deviation, so a negative one builds exactly
-the same, perfectly valid native distribution as its positive counterpart),
-so the check has to happen in the alternative parameters' own coordinates,
-in a method registered here, before [`to_native`](@ref) runs.
+The check has to be on the alternative parameters. A conversion can hide an
+invalid value: `LogNormal` and `Gamma` square the standard deviation, so a
+negative one gives the same native distribution as a positive one.
 
-Each supported (family, parameter-name) pair adds a method alongside its
-[`to_native`](@ref) registration. The 3-arg fallback accepts anything, so a
-family that registers `to_native` without a matching `valid_moments` method
-is silently treated as always valid: on the `check_args = false` hot path
-nothing surfaces the omission, and `logpdf`/`pdf`/`loglikelihood` return a
-finite, wrong density instead of `-Inf` at an invalid point. Register both
-methods together.
+Add a method for each family and set of names that has a [`to_native`](@ref)
+method. Without one, every value counts as valid, and an invalid point gives a
+finite, wrong density instead of `-Inf`.
 
 # Arguments
 - the native family being checked for.
@@ -308,8 +287,59 @@ false
 
 # See also
 - [`to_native`](@ref): the conversion this guards, registered alongside it.
-"
+"""
 valid_moments(::Type{D}, ::Val{names}, vals) where {D, names} = true
+
+@doc raw"
+The interval each alternative parameter of a family lies in.
+
+A fitting package reads it to choose a default prior and a transform for each
+parameter. It is a box, one `(lo, hi)` per name: [`valid_moments`](@ref) still
+decides whether a point is valid, for example when one parameter bounds another.
+
+Most parameters are positive, so the fallback gives `(0.0, Inf)` for every name.
+A family with a parameter outside the positive half-line adds a method
+alongside its [`to_native`](@ref) registration.
+
+# Arguments
+- the native family.
+- `Val(names)`: the alternative parameter names, in canonical (sorted) order.
+
+# Returns
+A tuple of `(lo, hi)` pairs of `Float64`, one per name, in `names` order.
+
+# Examples
+```jldoctest
+julia> using ReparameterisedDistributions, Distributions
+
+julia> using ReparameterisedDistributions: parameter_support
+
+julia> parameter_support(Beta, Val((:mean, :sd)))
+((0.0, 1.0), (0.0, Inf))
+
+julia> parameter_support(reparameterise(Gamma; mean = 4.0, sd = 2.0))
+((0.0, Inf), (0.0, Inf))
+```
+
+# See also
+- [`valid_moments`](@ref): the validity check, which can be tighter.
+"
+function parameter_support(::Type{D}, ::Val{names}) where {D, names}
+    return ntuple(_ -> (0.0, Inf), Val(length(names)))
+end
+
+function parameter_support(d::Reparameterised{D, names}) where {D, names}
+    return parameter_support(D, Val(names))
+end
+
+# `valid_moments` on plain numbers. ForwardDiff breaks a tie by the derivative,
+# so for its numbers `x > 0` can hold, and `x >= 0` fail, at exactly zero.
+function _valid(::Type{D}, names::Val, vals) where {D}
+    return valid_moments(D, names, map(primal, vals))::Bool
+end
+function _valid(d::Reparameterised{D, names}) where {D, names}
+    return _valid(D, Val(names), d.vals)
+end
 
 # Force the native conversion through the family's own argument checks once,
 # at construction. `to_native` itself builds with `check_args = false` so it
@@ -321,12 +351,11 @@ function _check_native(nd::Distribution)
     return nothing
 end
 
-@doc raw"
+@doc raw"""
 
 The native distribution a wrapper's alternative parameters convert to.
 
-Every density, moment and sampling method on a `Reparameterised` goes through
-this, so it is also the way to reach the native parameters — the ones the
+Most methods on a `Reparameterised` go through this, so it is also the way to reach the native parameters — the ones the
 wrapped family was actually built from — when the moments alone are not
 enough: `params(native(d))` rather than `params(d)`. Throws a `DomainError`
 if `d`'s parameters are invalid — see [`valid_moments`](@ref).
@@ -347,9 +376,9 @@ julia> round.(params(native(d)); digits = 4)
 # See also
 - [`to_native`](@ref): the per-family closed form this dispatches to.
 - [`valid_moments`](@ref): the per-family guard checked first.
-"
+"""
 function native(d::Reparameterised{D, names}) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || throw(
+    _valid(d) || throw(
         DomainError(
             d.vals,
             "invalid $(collect(names)) for $(D)"
@@ -358,37 +387,23 @@ function native(d::Reparameterised{D, names}) where {D, names}
     return to_native(D, Val(names), d.vals)
 end
 
-# A family's own `to_native` method — analytic or numeric, calling
-# `solve_moment` inside its body — is always strictly more specific than
-# this 3-arg fallback, so ordinary dispatch picks it first whenever one is
-# registered; this generic method is only reached for an unregistered
-# pair. The docstring below must stay immediately adjacent to the function
-# it documents: even a comment between them silently detaches it (verified
-# — Aqua's undocumented-names check is what catches this).
-@doc raw"
+# Reached only for a family and names with no `to_native` method of their own.
+# A comment between a docstring and its function detaches the docstring.
+@doc raw"""
 
-The closed-form conversion from a family's alternative parameters to the
-native distribution.
+The conversion from a family's alternative parameters to the native
+distribution.
 
-Each supported (family, parameter-name) pair adds a method. A method should
-be exact algebra where a closed form exists, and otherwise call
-[`solve_moment`](@ref). It must build the native distribution with
-`check_args = false`, so the conversion stays differentiable and a sampler
-probing an invalid point yields `-Inf` rather than throwing mid-gradient.
+Add a method for each family and set of names. Use a formula where there is one,
+and otherwise call [`solve_moment`](@ref). Build the native distribution with
+`check_args = false`, so the conversion stays differentiable.
 
-A method does NOT need to guard its own input: [`valid_moments`](@ref) is
-checked at every call site first, so this always runs on parameters already
-known valid and always returns a concrete `D`, never a `Union` of one and
-`nothing`. Keep it that way — do not add an early `return nothing` here.
-That split, not a stylistic preference, is why this stays two methods
-rather than one: an AD-hot call site that bound a `Union{Nothing, D}`-typed
-conversion result has produced a silently wrong reverse-mode gradient in
-this package before, and a call site here can only avoid that failure mode
-if every registered `to_native` method is unconditionally concrete.
+A method can assume that [`valid_moments`](@ref) has passed. It must always
+return a concrete `D`, never `nothing` for some inputs: a call that could return
+either has given a silently wrong gradient in Enzyme reverse mode.
 
-Calling this directly, rather than through [`native`](@ref) or a wrapper's
-own methods, without first checking [`valid_moments`](@ref) is undefined:
-it may return a meaningless distribution or throw, never `nothing`.
+Check [`valid_moments`](@ref) before calling this directly. For invalid
+parameters it may return a meaningless distribution or throw.
 
 # Arguments
 - the native family being converted to.
@@ -412,15 +427,34 @@ julia> (nd isa LogNormal, round.(params(nd); digits = 4))
 - [`reparameterise`](@ref): the public constructor that dispatches to this.
 - [`native`](@ref): the wrapper-level accessor most callers want instead.
 - [`valid_moments`](@ref): the guard checked before this runs.
-"
+"""
 function to_native(::Type{D}, ::Val{names}, vals) where {D, names}
+    known = map(_listed, _registered(D))
+    # A variance is looked up as its standard deviation.
+    asked = names == (:mean, :sd) ? "mean and sd (or var)" : _listed(names)
     throw(
         ArgumentError(
-            "no reparameterisation of $(D) by $(collect(names)) is " *
-                "registered; the registered parameterisations are listed " *
-                "in the package docs"
+            "no reparameterisation of $(D) by $(asked) is " *
+                "registered; " * (
+                isempty(known) ? "the family has none" :
+                    "the family can be given by " * join(known, ", or by ")
+            )
         )
     )
+end
+
+_listed(names) = join(names, ", ", " and ")
+
+# The names a family is registered by.
+function _registered(::Type{D}) where {D}
+    found = Tuple{Vararg{Symbol}}[]
+    for m in methods(to_native, Tuple{Type{D}, Val, Any})
+        names = first(Base.unwrap_unionall(m.sig).parameters[3].parameters)
+        names isa Tuple && push!(found, names)
+    end
+    # The variance form exists for any family, but needs the one by `sd`.
+    (:mean, :sd) in found || filter!(!=((:mean, :var)), found)
+    return sort!(found)
 end
 
 # --- Distributions.jl interface --------------------------------------------
@@ -433,79 +467,78 @@ params(d::Reparameterised) = d.vals
 
 Base.minimum(d::Reparameterised) = minimum(native(d))
 Base.maximum(d::Reparameterised) = maximum(native(d))
+# These have the same support at any parameters, so they need no conversion and
+# answer at invalid ones too.
+const _FixedSupport = Union{
+    Beta, Exponential, Gamma, InverseGaussian, LogNormal, Normal, SkewNormal,
+    Weibull,
+}
+Base.minimum(::Reparameterised{D}) where {D <: _FixedSupport} = minimum(D)
+Base.maximum(::Reparameterised{D}) where {D <: _FixedSupport} = maximum(D)
 
 insupport(d::Reparameterised, x::Real) = insupport(native(d), x)
 
-# The type a density must come back as, so that `-Inf` at an invalid point is a
-# `Dual` under AD rather than a bare `Float64` that would break the tape.
-function _restype(d::Reparameterised, x::Real)
-    return promote_type(eltype(d.vals), typeof(float(x)))
-end
-
-# The density and distribution-function methods (and `loglikelihood`, below)
-# are the sampler's hot path, and the ones that guard: an invalid point yields
-# `-Inf` (`logpdf`, `logcdf`, `logccdf`, `loglikelihood`) or `0` (`pdf`, `cdf`,
-# `ccdf`) in the promoted element type rather than raising mid-gradient or
-# constructing a native distribution from non-finite parameters (which would
-# produce `NaN` partials under AD). Moments and summary methods (`mean`, `var`,
-# `quantile`, `rand`, `mode`, and companions) still convert through `native`, so
-# an invalid distribution raises there, which is the honest answer.
+# The methods a sampler calls. At invalid parameters they give `-Inf` or `0` in
+# the promoted type, because raising would stop the sampler and a native
+# distribution built from those parameters could give `NaN` gradients. The
+# moments, `quantile` and `rand` raise there, through `native`.
 #
-# Valid calls delegate `pdf`, `cdf`, `logcdf`, `ccdf`, and `logccdf` through
-# `EpiAwareADTools`'s `*_ad_safe` hooks so families whose native evaluation
-# breaks AD (such as `Gamma`/`Beta`/`LogNormal`/`Weibull` CDFs or `Beta`/`LogNormal`
-# PDFs) compose cleanly inside censored or convolved likelihoods.
+# The `*_ad_safe` functions from EpiAwareADTools replace the native ones that
+# automatic differentiation cannot handle, such as the `Gamma` cdf.
 #
-# `valid_moments` is checked and branched on BEFORE `to_native` runs, never
-# after: `nd` below is always a concretely-typed `D`, never bound as
-# `Union{Nothing, D}`. Do not collapse this back into a single call that
-# branches on `to_native`'s result — see `to_native`'s own docstring for why.
-function logpdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logpdf(nd, x)
+# Check `valid_moments` before calling `to_native`, so that the distribution
+# always has a concrete type (see the `to_native` docstring). The two are one
+# step for ReverseDiff (see `_one_step`), so a compiled tape makes the check
+# again at each point it is replayed at.
+function _evaluate(
+        f::F, bad, d::Reparameterised{D, names}, x::Real
+    ) where {F, D, names}
+    return _one_step(d.vals, x) do vals, at
+        if !_valid(D, Val(names), vals)
+            return convert(promote_type(eltype(vals), typeof(float(at))), bad)
+        end
+        return f(to_native(D, Val(names), vals), at)
+    end
 end
 
-function pdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return pdf_ad_safe(nd, x)
+logpdf(d::Reparameterised, x::Real) = _evaluate(logpdf, -Inf, d, x)
+pdf(d::Reparameterised, x::Real) = _evaluate(pdf_ad_safe, 0, d, x)
+cdf(d::Reparameterised, x::Real) = _evaluate(cdf_ad_safe, 0, d, x)
+logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
+ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
+logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
+
+# log P(y < X <= x), from the upper tail when both points are above the mean.
+# The Distributions method always uses the lower one, whose logs are both 0 far
+# up.
+function logdiffcdf(
+        d::Reparameterised{D, names}, x::Real, y::Real
+    ) where {D, names}
+    primal(x) < primal(y) && throw(ArgumentError("requires x >= y."))
+    return _one_step(promote(y, d.vals...), x) do args, high
+        low, vals = first(args), Base.tail(args)
+        T = promote_type(eltype(args), typeof(float(high)))
+        _valid(D, Val(names), vals) || return T(-Inf)
+        # The NegativeBinomial has its own cdfs, which need no conversion.
+        law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
+            to_native(D, Val(names), vals)
+        upper = primal(low) > primal(mean(law))
+        big = upper ? logccdf_ad_safe(law, low) : logcdf_ad_safe(law, high)
+        small = upper ? logccdf_ad_safe(law, high) : logcdf_ad_safe(law, low)
+        # The two are equal when nothing lies between the points.
+        primal(small) < primal(big) || return T(-Inf)
+        # Nothing lies beyond the second point, and -Inf has no slope.
+        primal(small) == -Inf && return convert(T, big)
+        return convert(T, big + log1mexp(small - big))
+    end
 end
 
-function cdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return cdf_ad_safe(nd, x)
-end
-
-function logcdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logcdf_ad_safe(nd, x)
-end
-
-function ccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool || return zero(_restype(d, x))
-    nd = to_native(D, Val(names), d.vals)
-    return ccdf_ad_safe(nd, x)
-end
-
-function logccdf(d::Reparameterised{D, names}, x::Real) where {D, names}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, x), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return logccdf_ad_safe(nd, x)
-end
 quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
 
 mean(d::Reparameterised) = mean(native(d))
 var(d::Reparameterised) = var(native(d))
-# `std` and `median` fall out of `var` and `quantile`, but these do not, and
-# without them they reach a Base generic and fail with an opaque `iterate` error
-# rather than doing the obvious thing. A package sold on moments should report
-# its moments.
+# `std` and `median` follow from `var` and `quantile`. These do not, and would
+# fail with an `iterate` error without a method.
 mode(d::Reparameterised) = mode(native(d))
 modes(d::Reparameterised) = modes(native(d))
 skewness(d::Reparameterised) = skewness(native(d))
@@ -517,40 +550,140 @@ cf(d::Reparameterised, t::Real) = cf(native(d), t)
 sampler(d::Reparameterised) = sampler(native(d))
 Base.rand(rng::AbstractRNG, d::Reparameterised) = rand(rng, native(d))
 
-# `typeof(d)(params(d)...)` cannot rebuild `Reparameterised` because the family
-# and parameter names live in type parameters, so extend `primal_distribution`
-# to strip AD wrappers via `_build` while keeping canonical order and invalid
-# `check_args = false` proposals intact.
-function primal_distribution(d::Reparameterised{D, names}) where {D, names}
-    return _build(D, Val(names), map(primal, d.vals); check_args = false)
+# `truncated` divides by the probability of the interval, which is 0 at invalid
+# parameters and turns the `-Inf` there into `NaN`. Giving the interval all the
+# probability instead keeps the density at 0 and its gradient finite. Drawing
+# from it still raises, through `native`.
+const _UnivariateWrapper =
+    Reparameterised{<:Any, <:Any, <:Any, <:Any, Univariate}
+
+function truncated(d::_UnivariateWrapper, l::T, u::T) where {T <: Real}
+    return _truncated(d, l, u)
+end
+truncated(d::_UnivariateWrapper, l::Real, ::Nothing) = _truncated(d, l, nothing)
+truncated(d::_UnivariateWrapper, ::Nothing, u::Real) = _truncated(d, nothing, u)
+
+function _truncated(d::Reparameterised{D, names}, l, u) where {D, names}
+    l === nothing || u === nothing || l <= u ||
+        error("the lower bound must be less or equal than the upper bound")
+    lower, upper = Val(l !== nothing), Val(u !== nothing)
+    args = promote(_given(l)..., _given(u)..., d.vals...)
+    terms = _steps(Val(5), args) do args
+        _truncation(D, Val(names), lower, upper, args)
+    end
+    bound(x) = x === nothing ? nothing : convert(eltype(terms), x)
+    return Truncated(d, bound(l), bound(u), terms...)
 end
 
-# Distributions.jl's generic `loglikelihood` sums scalar `logpdf` calls, so
-# without this a wrapper re-converts to its native distribution once per
-# observation. That is cheap for an analytical conversion but costly for a
-# numeric one, which re-runs a root-find: converting once and delegating is a
-# 6-9x speed-up on a batch, and is exact either way since the native
-# distribution does not depend on `x`.
+_given(::Nothing) = ()
+_given(x) = (x,)
+_split(::Val{true}, args) = first(args), Base.tail(args)
+_split(::Val{false}, args) = nothing, args
+
+# The terms `Truncated` keeps about its interval, from the bounds that are given
+# and then the parameters: the log-cdf and cdf at the lower bound, the cdf at
+# the upper one, and the probability between them and its log.
+function _truncation(
+        ::Type{D}, ::Val{names}, lower, upper, args
+    ) where {D, names}
+    l, rest = _split(lower, args)
+    u, vals = _split(upper, rest)
+    # At invalid parameters nothing is cut off (see above).
+    T = eltype(args)
+    _valid(D, Val(names), vals) || return _interval(T(-Inf), zero(T), zero(T))
+    # The NegativeBinomial has its own cdfs, which need no conversion.
+    law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
+        to_native(D, Val(names), vals)
+    # Nor does a bound at or past the edge of the support cut anything off. It
+    # is dropped because the log of a probability of 0 has no finite derivative.
+    cuts_low = l !== nothing && primal(l) > primal(minimum(law))
+    cuts_high = u !== nothing && primal(u) < primal(maximum(law))
+    # Above the mean, from the upper tail, as the cdf can be 1 at both bounds.
+    if cuts_low && primal(l) > primal(mean(law))
+        above = T(_log_above(law, l))
+        past = cuts_high ? T(logccdf_ad_safe(law, u)) : T(-Inf)
+        between = cuts_high ? logsubexp(above, past) : above
+        upto = cuts_high ? log1mexp(past) : zero(T)
+        return _interval(log1mexp(above), upto, between)
+    end
+    below = cuts_low ? T(_log_below(law, l)) : T(-Inf)
+    upto = cuts_high ? T(logcdf_ad_safe(law, u)) : zero(T)
+    between = cuts_low ?
+        (cuts_high ? logsubexp(below, upto) : log1mexp(below)) : upto
+    return _interval(below, upto, between)
+end
+
+function _interval(below, upto, between)
+    return below, exp(below), exp(upto), exp(between), between
+end
+
+# log P(X < l) and log P(X >= l).
+_log_below(d::ContinuousUnivariateDistribution, l) = logcdf_ad_safe(d, l)
+_log_below(d, l) = logsubexp(logcdf_ad_safe(d, l), logpdf(d, l))
+_log_above(d::ContinuousUnivariateDistribution, l) = logccdf_ad_safe(d, l)
+_log_above(d, l) = logaddexp(logccdf_ad_safe(d, l), logpdf(d, l))
+
+# EpiAwareADTools' version gives `NaN` at invalid parameters, so it is this one.
+function truncated_ad_safe(
+        d::_UnivariateWrapper, lower::Union{Real, Nothing},
+        upper::Union{Real, Nothing}
+    )
+    return truncated(d, lower, upper)
+end
+
+# Scoring many observations converts the parameters once. The Distributions
+# methods convert them again for each observation.
+function loglikelihood(
+        d::Truncated{<:_UnivariateWrapper}, x::AbstractArray{<:Real}
+    )
+    l, u = d.lower, d.upper
+    total = loglikelihood(d.untruncated, x) - length(x) * d.logtp
+    inside(xi) = (l === nothing || primal(xi) >= primal(l)) &&
+        (u === nothing || primal(xi) <= primal(u))
+    return all(inside, x) ? total : oftype(total, -Inf)
+end
+
+function loglikelihood(
+        d::Distributions.Censored{<:_UnivariateWrapper},
+        x::AbstractArray{<:Real}
+    )
+    l, u = d.lower, d.upper
+    inside(xi) = (l === nothing || primal(xi) > primal(l)) &&
+        (u === nothing || primal(xi) < primal(u))
+    at(bound) = xi -> bound !== nothing && primal(xi) == primal(bound)
+    within = filter(inside, x)
+    n_low = count(at(l), x)
+    n_high = u === nothing || at(l)(u) ? 0 : count(at(u), x)
+    total = zero(eltype(d.uncensored.vals)) * zero(float(eltype(x)))
+    length(within) + n_low + n_high == length(x) || return oftype(total, -Inf)
+    isempty(within) || (total += loglikelihood(d.uncensored, within))
+    l === nothing || n_low == 0 || (total += n_low * logpdf(d, l))
+    u === nothing || n_high == 0 || (total += n_high * logpdf(d, u))
+    return total
+end
+
+# Invalid values pass through unchecked, as a sampler can propose them. `g` may
+# return different number types, which are promoted to one.
+function map_params(g::G, d::Reparameterised{D, names}) where {G, D, names}
+    return _reparameterised(D, names, promote(map(g, d.vals)...))
+end
+
+# The generic `loglikelihood` sums `logpdf`, which would convert to the native
+# distribution once per observation. This converts once, which matters most for
+# a numeric conversion.
 #
-# Guards the same way `logpdf` does: an invalid point gives `-Inf` rather
-# than either throwing (via `native`) or silently bypassing the guard
-# entirely, which the equivalent method did before this check existed.
-#
-# Restricted to `F = Univariate` (every family registered today) rather
-# than left generic over `F`, because `Univariate` is itself a type alias
-# for `ArrayLikeVariate{0}`: a fully generic method here would be
-# ambiguous with Distributions' own
-# `loglikelihood(d::Distribution{ArrayLikeVariate{N}}, x::AbstractArray)`
-# for that `N = 0` case, since neither signature is strictly more specific
-# than the other on both arguments at once.
+# It is limited to univariate families because a fully generic method would be
+# ambiguous with the one in Distributions.
 function loglikelihood(
         d::Reparameterised{D, names, N1, T, Univariate},
         x::AbstractArray{<:Real, M}
     ) where {D, names, N1, T, M}
-    valid_moments(D, Val(names), d.vals)::Bool ||
-        return convert(_restype(d, zero(eltype(x))), -Inf)
-    nd = to_native(D, Val(names), d.vals)
-    return loglikelihood(nd, x)
+    return _one_step(d.vals) do vals
+        if !_valid(D, Val(names), vals)
+            return convert(promote_type(eltype(vals), float(eltype(x))), -Inf)
+        end
+        return loglikelihood(to_native(D, Val(names), vals), x)
+    end
 end
 
 function Base.show(io::IO, d::Reparameterised{D, names}) where {D, names}
@@ -576,7 +709,7 @@ function Base.show(
     ) where {D, names}
     show(io, d)
     print(io, "\n  native: ")
-    if valid_moments(D, Val(names), d.vals)::Bool
+    if _valid(d)
         show(io, to_native(D, Val(names), d.vals))
     else
         print(io, "invalid parameters")

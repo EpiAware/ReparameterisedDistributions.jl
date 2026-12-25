@@ -34,8 +34,7 @@ end
     m, shape = 8.0, 3.0
     d = reparameterise(Gamma; mean = m, shape = shape)
 
-    # The shape is native; the scale is mean / shape. This is the pair
-    # CensoredDistributions registered.
+    # The shape is native; the scale is mean / shape.
     @test native(d) ≈ Gamma(shape, m / shape)
     @test params(d) == (m, shape)
     @test mean(d) ≈ m
@@ -364,6 +363,64 @@ end
     @test c isa ContinuousUnivariateDistribution
 end
 
+@testitem "NegativeBinomial(mean, sd) and (mean, var)" begin
+    using ReparameterisedDistributions, Distributions
+
+    m, s = 8.0, 5.0
+    ref = reparameterise(
+        NegativeBinomial; mean = m, overdispersion = (s^2 - m) / m^2
+    )
+    ys = [0, 3, 8, 40]
+    for d in (
+            reparameterise(NegativeBinomial; mean = m, sd = s),
+            reparameterise(NegativeBinomial; mean = m, var = s^2),
+        )
+        @test mean(d) == m
+        @test std(d) ≈ s
+        @test logpdf.(d, ys) ≈ logpdf.(ref, ys)
+        @test loglikelihood(d, ys) ≈ loglikelihood(ref, ys)
+        @test logccdf.(d, ys) ≈ logccdf.(ref, ys)
+        @test quantile(d, 0.9) == quantile(ref, 0.9)
+        @test rand(d) isa Integer
+    end
+    # A variance at the mean is the Poisson, and one below it is no
+    # NegativeBinomial.
+    limit = reparameterise(NegativeBinomial; mean = 3.0, var = 3.0)
+    @test logpdf.(limit, ys) ≈ logpdf.(Poisson(3.0), ys)
+    for kw in ((; sd = 2.0), (; var = 4.0))
+        @test_throws "variance must be at least the mean" reparameterise(
+            NegativeBinomial; mean = m, kw...
+        )
+    end
+    for (mean, sd) in ((m, 2.0), (m, -5.0), (0.0, 1.0), (-m, 5.0), (m, Inf))
+        d = reparameterise(NegativeBinomial; mean, sd, check_args = false)
+        @test logpdf(d, 3) == -Inf
+        @test loglikelihood(d, ys) == -Inf
+        @test cdf(d, 3) == 0
+    end
+end
+
+@testitem "Normal(mean, sd) and (mean, var)" begin
+    using ReparameterisedDistributions, Distributions
+
+    ref = Normal(-8.0, 3.0)
+    for d in (
+            reparameterise(Normal; mean = -8.0, sd = 3.0),
+            reparameterise(Normal; mean = -8.0, var = 9.0),
+        )
+        @test native(d) == ref
+        @test logpdf(d, -4.0) == logpdf(ref, -4.0)
+        @test logcdf(d, -4.0) ≈ logcdf(ref, -4.0)
+        @test extrema(d) == (-Inf, Inf)
+        cut = truncated(d; lower = -9.0)
+        @test logpdf(cut, -4.0) ≈ logpdf(truncated(ref; lower = -9.0), -4.0)
+    end
+    for (mean, sd) in ((0.0, 0.0), (0.0, -1.0), (Inf, 1.0), (0.0, Inf))
+        d = reparameterise(Normal; mean, sd, check_args = false)
+        @test logpdf(d, 1.0) == -Inf
+    end
+end
+
 @testitem "NegativeBinomial: smaller overdispersion approaches the Poisson" begin
     using Distributions
 
@@ -382,11 +439,9 @@ end
         )
     ) > m
 
-    # The limit itself is not a NegativeBinomial: r = 1 / a diverges.
-    @test_throws DomainError reparameterise(
-        NegativeBinomial; mean = m,
-        overdispersion = 0.0
-    )
+    # The limit itself is the Poisson.
+    limit = reparameterise(NegativeBinomial; mean = m, overdispersion = 0.0)
+    @test logpdf(limit, 7) ≈ logpdf(Poisson(m), 7)
 end
 
 @testitem "the closed forms validate their moments" begin
@@ -459,10 +514,8 @@ end
 @testitem "Beta and InverseGaussian: construction is fully inferred" begin
     using Distributions, Test
 
-    # Mirrors the LogNormal check in test/reparameterise.jl (#45): `names`
-    # arrives as a `Val` at the API boundary, so the whole `Reparameterised`
-    # type — not just its value — is inferred even behind a function
-    # boundary the compiler cannot constant-fold through.
+    # As for LogNormal in test/reparameterise.jl, behind a function boundary so
+    # that the compiler cannot fold constants through it.
     @noinline build_beta(m::Float64, s::Float64) = reparameterise(
         Beta; mean = m, sd = s
     )
@@ -486,40 +539,27 @@ end
     using Distributions, Test
     import ReparameterisedDistributions as RD
 
-    # #86: a `to_native` returning `Union{Nothing, D}` made Enzyme reverse
-    # mode compute a silently wrong gradient on x86_64 — no error, no
-    # warning — for the two NegativeBinomial parameterisations. The invariant
-    # the fix rests on is that no registered `to_native` may ever return
-    # `nothing`, so the differentiated call sites in `logpdf`, `pdf` and
-    # `loglikelihood` never bind a union-typed value.
+    # A `to_native` that can return `nothing` gives Enzyme reverse mode a
+    # silently wrong gradient on x86_64. `@inferred` on the density does not
+    # catch it, because the outer return type is still concrete, so this checks
+    # the return type of every registered `to_native`.
     #
-    # `@inferred` provably does NOT catch this: Julia's union-splitting
-    # narrows the OUTER return type back to a concrete `Float64` on every
-    # branch, so `@inferred logpdf(d, x)` passed before, during and after the
-    # bug. The instability is only visible one level in, on `to_native`'s own
-    # return type — which is what this checks, for every registered pair at
-    # once, so a family added later cannot reintroduce the shape unnoticed.
-    #
-    # This is a type-level check, so it holds on every platform; the bug
-    # itself only manifests on x86_64, where the AD suite is the only thing
-    # that would otherwise catch it.
-    # The 3-arg fallback's signature is a `UnionAll` over its `D` and
-    # `names`; unwrap before indexing, then drop it below because those two
-    # come out as `TypeVar`s rather than a type and a name tuple. Shared
-    # between `to_native` and `valid_moments`, whose fallbacks have the
-    # identical shape, so it also extracts the registered pairs below.
+    # A signature with a `where` is not one registered pair, so it is skipped,
+    # and the number of them is checked below. The family and names are read by
+    # dispatch, because on Julia 1.14 `Type{LogNormal}` is no longer a
+    # `DataType` to filter on.
+    _family(::Type{Type{D}}) where {D} = D
+    _family(_) = nothing
+    _names(::Type{Val{names}}) where {names} = names
+    _names(_) = nothing
     function _registered_pairs(f)
         pairs = Tuple{Any, Any}[]
         for m in methods(f)
             # Skip any test-only registration made from another test item.
             m.module === RD || continue
-            sig = Base.unwrap_unionall(m.sig)
-            fam = sig.parameters[2]
-            val = sig.parameters[3]
-            fam isa DataType && fam <: Type || continue
-            val isa DataType && val <: Val || continue
-            D = fam.parameters[1]
-            names = val.parameters[1]
+            m.sig isa UnionAll && continue
+            D = _family(m.sig.parameters[2])
+            names = _names(m.sig.parameters[3])
             D isa Type && names isa Tuple{Vararg{Symbol}} || continue
             push!(pairs, (D, names))
         end
@@ -528,14 +568,25 @@ end
 
     registered = _registered_pairs(RD.to_native)
 
+    # Only the fallback and the method for a variance have a `where`. The
+    # NegativeBinomial has its own method for a variance.
+    for f in (RD.to_native, RD.valid_moments)
+        @test count(m -> m.module === RD && m.sig isa UnionAll, methods(f)) == 2
+    end
+
     # Guard the guard: if the extraction above silently matched nothing, the
     # loop below would pass vacuously.
-    @test length(registered) == 16
+    @test length(registered) == 15
 
     # A `to_native` registered with no matching `valid_moments` compiles and
     # passes every check above: the 3-arg fallback reports it always valid,
     # so the omission is silent rather than caught here or at construction.
     @test issetequal(registered, _registered_pairs(RD.valid_moments))
+
+    # One method gives a family with a `(:mean, :sd)` form its variance form.
+    by_sd = [D for (D, names) in registered if names == (:mean, :sd)]
+    @test length(by_sd) == 7
+    union!(registered, [(D, (:mean, :var)) for D in by_sd])
 
     for (D, names) in registered
         args = (Type{D}, Val{names}, NTuple{length(names), Float64})
@@ -554,7 +605,7 @@ end
     #
     #   nd = valid_moments(D, Val(names), d.vals) ?
     #        to_native(D, Val(names), d.vals) : nothing
-    #   nd === nothing && return convert(_restype(d, x), -Inf)
+    #   nd === nothing && return -Inf
     #
     # so scan the differentiated call sites' own typed IR directly for any
     # slot or SSA value whose type is a `Union` containing `Nothing`.
