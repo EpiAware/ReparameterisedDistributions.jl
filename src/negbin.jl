@@ -297,23 +297,28 @@ function _negbin_loglik(y::Real, mean, a)
     return _negbin_logpdf(y, mean, a, _stirling_error(a), T)
 end
 
+# A loop, because Enzyme reverse crashes on a `sum` over counts in a constant.
 function _negbin_loglik(y::AbstractArray, mean, a)
     T = _negbin_type(mean, a, eltype(y))
     (_valid_negbin(mean, a) && all(_is_count, y)) || return convert(T, -Inf)
+    total = zero(T)
     if _far_from_poisson(maximum(y; init = 0), mean, a)
         terms = _gamma_terms(mean, a)
-        return sum(
-            yi -> convert(T, _negbin_logpdf_gamma(yi, terms)), y;
-            init = zero(T)
-        )
+        for yi in y
+            total += convert(T, _negbin_logpdf_gamma(yi, terms))
+        end
+    else
+        start = _stirling_error(a)
+        for yi in y
+            total += _negbin_logpdf(yi, mean, a, start, T)
+        end
     end
-    start = _stirling_error(a)
-    return sum(yi -> _negbin_logpdf(yi, mean, a, start, T), y; init = zero(T))
+    return total
 end
 
 # The same for one count or several, with its derivatives by the mean and `a`.
-# The reverse rules use it, because Mooncake is slow on a choice of formula and
-# Enzyme is slow or crashes.
+# The reverse rules use it, because Enzyme and Mooncake are slow on a choice of
+# formula. Enzyme needs it for one count only.
 function _negbin_loglik_grad(y, mean, a)
     val = _negbin_loglik(y, mean, a)
     T = typeof(val)
