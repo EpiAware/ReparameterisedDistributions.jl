@@ -515,7 +515,8 @@ end
 # Check `valid_moments` before calling `to_native`, so that the distribution
 # always has a concrete type (see the `to_native` docstring). The two are one
 # step for ReverseDiff (see `_one_step`), so a compiled tape makes the check
-# again at each point it is replayed at.
+# again at each point it is replayed at. Both results at invalid parameters are
+# `Float64`, because Enzyme cannot compile a choice between two types.
 function _evaluate(
         f::F, bad, d::Reparameterised{D, names}, x::Real
     ) where {F, D, names}
@@ -539,10 +540,10 @@ _at_zero(::typeof(ccdf_ad_safe), x) = x >= 0 ? 0.0 : 1.0
 _at_zero(::typeof(logccdf_ad_safe), x) = x >= 0 ? -Inf : 0.0
 
 logpdf(d::Reparameterised, x::Real) = _evaluate(logpdf, -Inf, d, x)
-pdf(d::Reparameterised, x::Real) = _evaluate(pdf_ad_safe, 0, d, x)
-cdf(d::Reparameterised, x::Real) = _evaluate(cdf_ad_safe, 0, d, x)
+pdf(d::Reparameterised, x::Real) = _evaluate(pdf_ad_safe, 0.0, d, x)
+cdf(d::Reparameterised, x::Real) = _evaluate(cdf_ad_safe, 0.0, d, x)
 logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
-ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0, d, x)
+ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0.0, d, x)
 logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
 # log P(y < X <= x), from the upper tail when both points are above the mean.
@@ -557,7 +558,7 @@ function logdiffcdf(
         T = promote_type(eltype(args), typeof(float(high)))
         if !_valid(D, Val(names), vals)
             inside = primal(low) < 0 <= primal(high)
-            return T(inside && _is_zero(D, Val(names), vals) ? 0 : -Inf)
+            return T(inside && _is_zero(D, Val(names), vals) ? 0.0 : -Inf)
         end
         # The NegativeBinomial has its own cdfs, which need no conversion.
         law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
@@ -740,7 +741,7 @@ function loglikelihood(
         if !_valid(D, Val(names), vals)
             zeros = _is_zero(D, Val(names), vals) && all(iszero, x)
             out = promote_type(eltype(vals), float(eltype(x)))
-            return convert(out, zeros ? 0 : -Inf)
+            return convert(out, zeros ? 0.0 : -Inf)
         end
         return loglikelihood(to_native(D, Val(names), vals), x)
     end

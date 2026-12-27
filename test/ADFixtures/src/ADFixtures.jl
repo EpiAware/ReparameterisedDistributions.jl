@@ -19,8 +19,8 @@ module ADFixtures
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
     using Distributions: Bernoulli, Beta, Exponential, Frechet, Gamma,
         InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
-        SkewNormal, Weibull, censored, logpdf, cdf, logccdf, logcdf,
-        logdiffcdf, loglikelihood, mean, truncated
+        SkewNormal, Weibull, ccdf, cdf, censored, logccdf, logcdf,
+        logdiffcdf, loglikelihood, logpdf, mean, pdf, truncated
     import ReparameterisedDistributions as RD
     using ReparameterisedDistributions: GLMDistribution, reparameterise
     using SpecialFunctions: gamma
@@ -373,7 +373,9 @@ module ADFixtures
                 D; mean = θ[1], sd = cv * θ[1], check_args = false
             )
             logcdf(d, limit) + logpdf(censored(d; lower = limit), limit) +
-                loglikelihood(censored(d; lower = limit), [limit, limit])
+                loglikelihood(censored(d; lower = limit), [limit, limit]) +
+                pdf(d, limit) + cdf(d, limit) + ccdf(d, limit) +
+                logdiffcdf(d, limit, -limit)
         end
         return below + _detection_last(θ)
     end
