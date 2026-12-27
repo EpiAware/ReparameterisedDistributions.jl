@@ -13,12 +13,21 @@
 # (Weibull) conversion.
 module ReparameterisedDistributionsMooncakeExt
 
-using ReparameterisedDistributions: _solve_moment_equation, _poisson_log,
-    _negbin_log, _negbin_loglik, _normal_id, _bernoulli_logit
+using ReparameterisedDistributions: _check_args, _solve_moment_equation,
+    _valid, _poisson_log, _negbin_log, _negbin_loglik, _normal_id,
+    _bernoulli_logit
 using Mooncake: Mooncake
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_solve_moment_equation), Any, Real, Real,
+}
+
+# The checks of the parameters only compare them, so they have no derivative.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_valid), Type, Val, Tuple,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_args), Type, Val, Tuple,
 }
 
 # The fused GLM kernels (src/glm.jl) and the NegativeBinomial log density

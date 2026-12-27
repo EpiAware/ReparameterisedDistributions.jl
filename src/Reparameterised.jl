@@ -96,14 +96,17 @@ function reparameterise(
         alt_params...
     ) where {D <: Distribution}
     nt = values(alt_params)
-    isempty(nt) && throw(
+    isempty(keys(nt)) && _throw_no_parameters(D)
+    return _build(D, Val(keys(nt)), values(nt); check_args = check_args)
+end
+@noinline function _throw_no_parameters(D)
+    throw(
         ArgumentError(
             "reparameterise($(D)) needs the alternative parameters " *
                 "as keywords, e.g. " *
                 "reparameterise($(D); mean = 8.0, sd = 2.0)"
         )
     )
-    return _build(D, Val(keys(nt)), Tuple(nt); check_args = check_args)
 end
 
 function reparameterise(
@@ -228,18 +231,30 @@ function _build(
     cnames, cvals = _canonical(Val(names), vals)
     pvals = promote(map(float, cvals)...)
     d = _reparameterised(D, cnames, pvals)
-    if check_args
-        _is_zero(D, Val(cnames), pvals) && return d
-        _valid(D, Val(cnames), pvals) || throw(
-            DomainError(
-                pvals,
-                "invalid $(collect(cnames)) for $(D)" *
-                    _requirement(D, Val(cnames))
-            )
-        )
-        _check_conversion(D, Val(cnames), pvals)
-    end
+    check_args && _check_args(D, Val(cnames), map(primal, pvals))
     return d
+end
+
+# Raises an error for invalid parameters. It works on plain numbers and has no
+# derivative.
+function _check_args(::Type{D}, ::Val{names}, vals) where {D, names}
+    if _valid(D, Val(names), vals)
+        _check_conversion(D, Val(names), vals)
+    elseif !_is_zero(D, Val(names), vals)
+        _throw_invalid(D, Val(names), vals)
+    end
+    return nothing
+end
+@noinline function _throw_invalid(::Type{D}, ::Val{names}, vals) where {D, names}
+    throw(
+        DomainError(
+            vals,
+            "invalid $(collect(names)) for $(D)" *
+                _requirement(D, Val(names)) *
+                ". In a fit, pass `check_args = false`: impossible " *
+                "values then have a `logpdf` of `-Inf`"
+        )
+    )
 end
 
 # What valid parameters need, where that is not plain from their names.

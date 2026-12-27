@@ -44,7 +44,9 @@ y = rand(truth, 200)
 @model function delay(y)
     delay_mean ~ truncated(Normal(8.0, 4.0); lower = 0.0)
     delay_sd ~ truncated(Normal(3.0, 2.0); lower = 0.0)
-    y .~ reparameterise(Gamma; mean = delay_mean, sd = delay_sd)
+    y .~ reparameterise(
+        Gamma; mean = delay_mean, sd = delay_sd, check_args = false
+    )
 end
 
 chain = sample(delay(y), NUTS(), 500; progress = false)

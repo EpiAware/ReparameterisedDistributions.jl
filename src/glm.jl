@@ -254,6 +254,7 @@ end
 # constant data beside active coefficients, is not passed into the
 # differentiated code. Enzyme needs runtime activity to differentiate through a
 # struct like that, and `@inline` is what keeps the struct from being built.
+# `_glm_logpdf` needs it too, or its wrapped `X` is stored for the call.
 @inline function logpdf(
         d::GLMDistribution{D}, y::AbstractVector{<:Real}
     ) where {D}
@@ -275,7 +276,7 @@ function _logpdf(
     )
 end
 
-function _glm_logpdf(
+@inline function _glm_logpdf(
         ::Type{D}, link, X::_Data, beta, intercept, offset, o, y
     ) where {D}
     eta = _linear_predictor(X, beta, intercept, offset)

@@ -293,6 +293,21 @@ end
     )
 end
 
+@testitem "reparameterise: the error for invalid values helps in a fit" begin
+    using Distributions
+
+    for D in (Gamma, NegativeBinomial)
+        err = try
+            reparameterise(D; mean = 4.0, sd = -1.0)
+        catch e
+            e
+        end
+        @test err isa DomainError
+        @test err.val == (4.0, -1.0)
+        @test occursin("`check_args = false`", err.msg)
+    end
+end
+
 @testitem "reparameterise: the rebuild hook promotes like the front door" begin
     using Distributions
 
