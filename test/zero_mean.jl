@@ -50,6 +50,25 @@ end
     @test_throws DomainError rand(Xoshiro(1), outside)
 end
 
+@testitem "A mean on its way down to 0" begin
+    using ReparameterisedDistributions, Distributions, ForwardDiff
+
+    # Below a limit of 1 the law is one of the family and then a point mass.
+    # Neither its cdf nor the gradient may break where one becomes the other.
+    for D in (Gamma, InverseGaussian), T in (Float64, Float32),
+            cv in T[0.1, 0.4, 2]
+        d(m) = reparameterise(D; mean = m, sd = cv * m, check_args = false)
+        means = [T(2)^-k for k in 20:(-exponent(nextfloat(zero(T))))]
+        @test all(m -> logcdf(d(m), one(T)) === zero(T), means)
+        @test all(m -> logpdf(d(m), one(T)) < -1.0e4, means)
+        slope(m) = ForwardDiff.derivative(m -> logcdf(d(m), one(T)), m)
+        @test all(iszero ∘ slope, means)
+    end
+    # A mean that is small but valid keeps its law.
+    small = reparameterise(LogNormal; mean = 1.0e-200, sd = 1.0e-200)
+    @test 0 < quantile(small, 0.5) < 1.0e-200
+end
+
 @testitem "Other zeros are still invalid" begin
     using ReparameterisedDistributions, Distributions
 

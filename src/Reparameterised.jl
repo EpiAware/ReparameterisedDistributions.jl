@@ -65,8 +65,8 @@ ignored. The keywords can be in any order.
 
 A mean of 0 with an `sd` or `var` of 0 gives a point mass at 0 for `Gamma`,
 `LogNormal`, `Weibull` and `InverseGaussian`, as for an expected concentration
-of 0. Its `logpdf` is `0` at 0 and `-Inf` elsewhere. It has no [`native`](@ref)
-distribution.
+of 0. So do values too small for the native parameters. Its `logpdf` is `0` at 0
+and `-Inf` elsewhere. It has no [`native`](@ref) distribution.
 
 !!! note
     `typeof(d)(params(d)...)` raises an error for one of these. Rebuild it
@@ -347,18 +347,18 @@ function _valid(d::Reparameterised{D, names}) where {D, names}
     return _valid(D, Val(names), d.vals)
 end
 
-# Whether these are a mean and a spread of exactly 0, which make a positive
-# family a point mass at 0. No native parameters give one, so it is not one of
-# the `valid_moments`, and each method answers for it itself. The methods a
-# sampler calls ask only once the parameters are not valid, so that it costs
-# the usual ones nothing.
+# Whether these are a mean and a spread of 0, which make a positive family a
+# point mass at 0, or so close to it that the native parameters, which take
+# powers up to `mean^3`, cannot be formed. It is not one of the `valid_moments`,
+# so each method answers for it itself. The methods a sampler calls ask only
+# once the parameters are not valid, so that it costs the usual ones nothing.
 const _PositiveFamily = Union{Gamma, InverseGaussian, LogNormal, Weibull}
 _is_zero(::Type, ::Val, vals) = false
 function _is_zero(
-        ::Type{<:_PositiveFamily},
-        ::Union{Val{(:mean, :sd)}, Val{(:mean, :var)}}, vals
-    )
-    return all(x -> iszero(primal(x)), vals)
+        ::Type{D}, names::Union{Val{(:mean, :sd)}, Val{(:mean, :var)}}, vals
+    ) where {D <: _PositiveFamily}
+    tiny(x) = 0 <= x && x^3 < floatmin(x)
+    return all(tiny, map(primal, vals)) && !_valid(D, names, vals)
 end
 function _is_zero(d::Reparameterised{D, names}) where {D, names}
     return _is_zero(D, Val(names), d.vals)
