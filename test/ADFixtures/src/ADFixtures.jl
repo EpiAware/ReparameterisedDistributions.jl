@@ -363,6 +363,22 @@ module ADFixtures
         return sum(x -> logpdf(d, clamp(x, 5.0, 11.0)), obs)
     end
 
+    # A concentration below a detection limit, as in a PCR series. The sd is a
+    # multiple of the mean, so a mean of 0 is a point mass at 0. The last term
+    # keeps the right gradient from being zero there.
+    function _detection_loglik(θ, limit)
+        cv = θ[2]
+        below = sum((Gamma, LogNormal, Weibull, InverseGaussian)) do D
+            d = reparameterise(
+                D; mean = θ[1], sd = cv * θ[1], check_args = false
+            )
+            logcdf(d, limit) + logpdf(censored(d; lower = limit), limit) +
+                loglikelihood(censored(d; lower = limit), [limit, limit])
+        end
+        return below + _detection_last(θ)
+    end
+    _detection_last(θ, _...) = _gamma_meansd_loglik([8.0, 8.0 * θ[2]], _OBS)
+
     # At a negative mean the likelihood is a constant 0, where a backend can
     # give `NaN` instead of a zero gradient. The log-likelihood at the positive
     # mean is added so that the right answer is not zero.
@@ -510,6 +526,10 @@ module ADFixtures
             (
                 "Gamma(mean, sd) logdiffcdf in the far tail", _gamma_interval,
                 [8.0, 2.0], (Constant([40.0, 90.0]),),
+            ),
+            (
+                "a detection limit at a mean of 0", _detection_loglik,
+                [0.0, 0.4], (Constant(1.0),),
             ),
             (
                 "censored(Gamma(mean, sd)) loglik", _gamma_censored_loglik,
@@ -712,6 +732,7 @@ module ADFixtures
             "$nb tails at the Poisson" => _textbook_tails,
             "$glm near Poisson" => _textbook_glm,
             "$glm at the Poisson" => _textbook_glm,
+            "a detection limit at a mean of 0" => _detection_last,
         )
     end
 
@@ -721,6 +742,10 @@ module ADFixtures
         return Dict(
             "Beta(mean, sd) cdf" => [
                 [0.1, 0.05], [0.2, 0.3], [0.5, 0.2], [0.7, 0.1], [0.9, 0.25],
+            ],
+            # On both sides of the point mass.
+            "a detection limit at a mean of 0" => [
+                [2.0, 0.4], [0.0, 0.3], [0.7, 0.8],
             ],
         )
     end

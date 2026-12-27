@@ -46,6 +46,17 @@ logpdf(bad, 0.3)
 An invalid distribution has no mean, quantile or draw, so asking for one raises an error.
 Truncating or censoring one also gives `-Inf`.
 
+A mean of 0 with an `sd` or `var` of 0 is the exception for `Gamma`, `LogNormal`, `Weibull` and `InverseGaussian`.
+It is a point mass at 0, as for an expected concentration of 0, and it can be censored at a detection limit.
+Its `logpdf` is `0` at 0 and `-Inf` elsewhere, and its mean, quantiles and draws are 0.
+A mean of 0 with a positive `sd` is still invalid.
+
+```@example getting-started
+empty = reparameterise(Gamma; mean = 0.0, sd = 0.0)
+
+logpdf(censored(empty; lower = 0.5), 0.5)
+```
+
 ## Supported parameterisations
 
 | Family | Parameters | Conversion |

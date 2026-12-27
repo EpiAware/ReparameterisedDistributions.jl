@@ -63,6 +63,11 @@ ignored. The keywords can be in any order.
   `rand`, raises an error.
 - `alt_params`: the alternative parameters, as keywords.
 
+A mean of 0 with an `sd` or `var` of 0 gives a point mass at 0 for `Gamma`,
+`LogNormal`, `Weibull` and `InverseGaussian`, as for an expected concentration
+of 0. Its `logpdf` is `0` at 0 and `-Inf` elsewhere. It has no [`native`](@ref)
+distribution.
+
 !!! note
     `typeof(d)(params(d)...)` raises an error for one of these. Rebuild it
     with `reparameterise`. For the native parameters use `params(native(d))`.
@@ -224,6 +229,7 @@ function _build(
     pvals = promote(map(float, cvals)...)
     d = _reparameterised(D, cnames, pvals)
     if check_args
+        _is_zero(D, Val(cnames), pvals) && return d
         _valid(D, Val(cnames), pvals) || throw(
             DomainError(
                 pvals,
@@ -341,6 +347,23 @@ function _valid(d::Reparameterised{D, names}) where {D, names}
     return _valid(D, Val(names), d.vals)
 end
 
+# Whether these are a mean and a spread of exactly 0, which make a positive
+# family a point mass at 0. No native parameters give one, so it is not one of
+# the `valid_moments`, and each method answers for it itself. The methods a
+# sampler calls ask only once the parameters are not valid, so that it costs
+# the usual ones nothing.
+const _PositiveFamily = Union{Gamma, InverseGaussian, LogNormal, Weibull}
+_is_zero(::Type, ::Val, vals) = false
+function _is_zero(
+        ::Type{<:_PositiveFamily},
+        ::Union{Val{(:mean, :sd)}, Val{(:mean, :var)}}, vals
+    )
+    return all(x -> iszero(primal(x)), vals)
+end
+function _is_zero(d::Reparameterised{D, names}) where {D, names}
+    return _is_zero(D, Val(names), d.vals)
+end
+
 # Force the native conversion through the family's own argument checks once,
 # at construction. `to_native` itself builds with `check_args = false` so it
 # stays branch-free and differentiable on the hot path; this catches a class
@@ -381,7 +404,8 @@ function native(d::Reparameterised{D, names}) where {D, names}
     _valid(d) || throw(
         DomainError(
             d.vals,
-            "invalid $(collect(names)) for $(D)"
+            _is_zero(d) ? "a point mass at 0 has no $(D) parameters" :
+                "invalid $(collect(names)) for $(D)"
         )
     )
     return to_native(D, Val(names), d.vals)
@@ -476,7 +500,9 @@ const _FixedSupport = Union{
 Base.minimum(::Reparameterised{D}) where {D <: _FixedSupport} = minimum(D)
 Base.maximum(::Reparameterised{D}) where {D <: _FixedSupport} = maximum(D)
 
-insupport(d::Reparameterised, x::Real) = insupport(native(d), x)
+function insupport(d::Reparameterised, x::Real)
+    return _is_zero(d) ? iszero(x) : insupport(native(d), x)
+end
 
 # The methods a sampler calls. At invalid parameters they give `-Inf` or `0` in
 # the promoted type, because raising would stop the sampler and a native
@@ -495,11 +521,22 @@ function _evaluate(
     ) where {F, D, names}
     return _one_step(d.vals, x) do vals, at
         if !_valid(D, Val(names), vals)
-            return convert(promote_type(eltype(vals), typeof(float(at))), bad)
+            T = promote_type(eltype(vals), typeof(float(at)))
+            known = _is_zero(D, Val(names), vals)
+            return convert(T, known ? _at_zero(f, primal(at)) : bad)
         end
         return f(to_native(D, Val(names), vals), at)
     end
 end
+
+# The same for a point mass at 0. Its density is a probability there, as for a
+# `Dirac`.
+_at_zero(::typeof(logpdf), x) = iszero(x) ? 0.0 : -Inf
+_at_zero(::typeof(pdf_ad_safe), x) = iszero(x) ? 1.0 : 0.0
+_at_zero(::typeof(cdf_ad_safe), x) = x >= 0 ? 1.0 : 0.0
+_at_zero(::typeof(logcdf_ad_safe), x) = x >= 0 ? 0.0 : -Inf
+_at_zero(::typeof(ccdf_ad_safe), x) = x >= 0 ? 0.0 : 1.0
+_at_zero(::typeof(logccdf_ad_safe), x) = x >= 0 ? -Inf : 0.0
 
 logpdf(d::Reparameterised, x::Real) = _evaluate(logpdf, -Inf, d, x)
 pdf(d::Reparameterised, x::Real) = _evaluate(pdf_ad_safe, 0, d, x)
@@ -518,7 +555,10 @@ function logdiffcdf(
     return _one_step(promote(y, d.vals...), x) do args, high
         low, vals = first(args), Base.tail(args)
         T = promote_type(eltype(args), typeof(float(high)))
-        _valid(D, Val(names), vals) || return T(-Inf)
+        if !_valid(D, Val(names), vals)
+            inside = primal(low) < 0 <= primal(high)
+            return T(inside && _is_zero(D, Val(names), vals) ? 0 : -Inf)
+        end
         # The NegativeBinomial has its own cdfs, which need no conversion.
         law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
             to_native(D, Val(names), vals)
@@ -533,10 +573,18 @@ function logdiffcdf(
     end
 end
 
-quantile(d::Reparameterised, q::Real) = quantile(native(d), q)
+function quantile(d::Reparameterised, q::Real)
+    _is_zero(d) || return quantile(native(d), q)
+    0 <= q <= 1 || throw(DomainError(q, "the quantile needs 0 <= q <= 1"))
+    return zero(promote_type(eltype(d.vals), typeof(q)))
+end
 
-mean(d::Reparameterised) = mean(native(d))
-var(d::Reparameterised) = var(native(d))
+# A mean and a spread of 0 are the first two moments of a point mass at 0.
+mean(d::Reparameterised) = _is_zero(d) ? d.vals[1] : mean(native(d))
+function var(d::Reparameterised{D, names}) where {D, names}
+    _is_zero(d) || return var(native(d))
+    return last(names) == :var ? last(d.vals) : last(d.vals)^2
+end
 # `std` and `median` follow from `var` and `quantile`. These do not, and would
 # fail with an `iterate` error without a method.
 mode(d::Reparameterised) = mode(native(d))
@@ -547,8 +595,10 @@ entropy(d::Reparameterised) = entropy(native(d))
 mgf(d::Reparameterised, t::Real) = mgf(native(d), t)
 cf(d::Reparameterised, t::Real) = cf(native(d), t)
 
-sampler(d::Reparameterised) = sampler(native(d))
-Base.rand(rng::AbstractRNG, d::Reparameterised) = rand(rng, native(d))
+sampler(d::Reparameterised) = _is_zero(d) ? d : sampler(native(d))
+function Base.rand(rng::AbstractRNG, d::Reparameterised)
+    return _is_zero(d) ? zero(eltype(d.vals)) : rand(rng, native(d))
+end
 
 # `truncated` divides by the probability of the interval, which is 0 at invalid
 # parameters and turns the `-Inf` there into `NaN`. Giving the interval all the
@@ -623,6 +673,14 @@ _log_below(d, l) = logsubexp(logcdf_ad_safe(d, l), logpdf(d, l))
 _log_above(d::ContinuousUnivariateDistribution, l) = logccdf_ad_safe(d, l)
 _log_above(d, l) = logaddexp(logccdf_ad_safe(d, l), logpdf(d, l))
 
+# The search for a draw would not end for a point mass outside the bounds.
+function Base.rand(rng::AbstractRNG, d::Truncated{<:_UnivariateWrapper})
+    _is_zero(d.untruncated) && !insupport(d, 0) && throw(
+        DomainError((d.lower, d.upper), "a point mass at 0 is outside these")
+    )
+    return invoke(rand, Tuple{AbstractRNG, Truncated}, rng, d)
+end
+
 # EpiAwareADTools' version gives `NaN` at invalid parameters, so it is this one.
 function truncated_ad_safe(
         d::_UnivariateWrapper, lower::Union{Real, Nothing},
@@ -680,7 +738,9 @@ function loglikelihood(
     ) where {D, names, N1, T, M}
     return _one_step(d.vals) do vals
         if !_valid(D, Val(names), vals)
-            return convert(promote_type(eltype(vals), float(eltype(x))), -Inf)
+            zeros = _is_zero(D, Val(names), vals) && all(iszero, x)
+            out = promote_type(eltype(vals), float(eltype(x)))
+            return convert(out, zeros ? 0 : -Inf)
         end
         return loglikelihood(to_native(D, Val(names), vals), x)
     end
