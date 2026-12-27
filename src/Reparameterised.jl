@@ -515,22 +515,30 @@ end
 # Check `valid_moments` before calling `to_native`, so that the distribution
 # always has a concrete type (see the `to_native` docstring). The two are one
 # step for ReverseDiff (see `_one_step`), so a compiled tape makes the check
-# again at each point it is replayed at. Both results at invalid parameters are
-# `Float64`, because Enzyme cannot compile a choice between two types.
+# again at each point it is replayed at.
 function _evaluate(
         f::F, bad, d::Reparameterised{D, names}, x::Real
     ) where {F, D, names}
     return _one_step(d.vals, x) do vals, at
         if !_valid(D, Val(names), vals)
             T = promote_type(eltype(vals), typeof(float(at)))
-            known = _is_zero(D, Val(names), vals)
-            return convert(T, known ? _at_zero(f, primal(at)) : bad)
+            return convert(T, _at_invalid(f, bad, D, Val(names), vals, at))
         end
         return f(to_native(D, Val(names), vals), at)
     end
 end
 
-# The same for a point mass at 0. Its density is a probability there, as for a
+# The result there: `bad`, unless it is a point mass at 0. It is a constant, and
+# a separate call with an Enzyme rule that says so. Compiled as part of
+# `_evaluate`, it made Enzyme crash on a Hessian of a `Weibull`. Both results
+# are `Float64`, as Enzyme cannot compile a choice between two types.
+@noinline function _at_invalid(
+        f::F, bad, ::Type{D}, names::Val, vals, x
+    ) where {F, D}
+    return _is_zero(D, names, vals) ? _at_zero(f, primal(x)) : bad
+end
+
+# The result for a point mass at 0. Its density is a probability there, as for a
 # `Dirac`.
 _at_zero(::typeof(logpdf), x) = iszero(x) ? 0.0 : -Inf
 _at_zero(::typeof(pdf_ad_safe), x) = iszero(x) ? 1.0 : 0.0

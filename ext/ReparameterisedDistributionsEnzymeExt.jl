@@ -9,7 +9,7 @@
 # which converts once.
 module ReparameterisedDistributionsEnzymeExt
 
-using ReparameterisedDistributions: _is_zero, _solve_moment_equation,
+using ReparameterisedDistributions: _at_invalid, _solve_moment_equation,
     _Data, _linear_predictor, _poisson_log, _poisson_log_grad, _negbin_log,
     _negbin_log_grad, _negbin_loglik, _negbin_loglik_grad, _normal_id,
     _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad
@@ -18,9 +18,7 @@ using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, FwdConfigWidth,
     RevConfigWidth, needs_primal, needs_shadow
 
 EnzymeRules.inactive(::typeof(_solve_moment_equation), args...) = nothing
-# A yes or no has no derivative. Without this, Enzyme reverse crashes on a
-# Hessian of a `Weibull` where several `logpdf` calls each convert.
-EnzymeRules.inactive(::typeof(_is_zero), args...) = nothing
+EnzymeRules.inactive(::typeof(_at_invalid), args...) = nothing
 
 # The GLM linear predictor `eta = X * beta .+ intercept .+ offset`, with `X`
 # wrapped as `_Data`. A sparse `X` is passed by reference, and Enzyme needs
