@@ -34,6 +34,10 @@
             mu -> reparameterise(Gamma; mean = mu, shape = 2.0),
         ),
         (
+            Weibull, log, (; shape = 2.0), 0.5 .+ rand(rng, n),
+            mu -> reparameterise(Weibull; mean = mu, shape = 2.0),
+        ),
+        (
             NegativeBinomial, log, (; overdispersion = 0.4), rand(rng, 0:6, n),
             mu -> reparameterise(
                 NegativeBinomial; mean = mu, overdispersion = 0.4
@@ -50,6 +54,8 @@ end
         @test length(d) == n
         @test logpdf(d, y) ≈ sum(logpdf.(obs.(mean(d)), y))
         @test (@inferred logpdf(d, y)) isa Float64
+        # Distributions scores each column of a matrix through `_logpdf`.
+        @test logpdf(d, [y y]) ≈ fill(logpdf(d, y), 2)
         @test insupport(d, y)
         @test var(d) ≈ var.(obs.(mean(d)))
     end

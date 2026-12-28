@@ -430,3 +430,19 @@ end
         exp(s), first(vals) * exp(-loggamma(1 + u)); check_args = false
     )
 end
+
+# Weibull by mean and shape, as in brms: the shape is native, and the scale is
+# `mean / Γ(1 + 1/shape)`. The log keeps a small shape from overflowing `Γ`.
+function to_native(::Type{Weibull}, ::Val{(:mean, :shape)}, vals)
+    mean, shape = vals
+    return Weibull(
+        shape, mean * exp(-loggamma(1 + 1 / shape)); check_args = false
+    )
+end
+
+# At a small shape the scale can underflow to 0.
+function valid_moments(::Type{Weibull}, ::Val{(:mean, :shape)}, vals)
+    mean, shape = vals
+    (isfinite(mean) && isfinite(shape) && mean > 0 && shape > 0) || return false
+    return mean * exp(-loggamma(1 + 1 / shape)) > 0
+end

@@ -31,6 +31,7 @@ let
         (InverseGaussian, (mean = 3.0, var = 4.0), reals),
         (Weibull, (mean = 8.0, sd = 3.0), reals),
         (Weibull, (mean = 8.0, var = 9.0), reals),
+        (Weibull, (mean = 8.0, shape = 3.0), reals),
     )
 
     for (family, moments, xs) in cases

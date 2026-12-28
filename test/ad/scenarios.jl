@@ -252,6 +252,7 @@ end
             (Gamma, ms, [8.0, 3.0]), (Gamma, (:mean, :shape), [8.0, 3.0]),
             (Gamma, (:rate, :shape), [0.5, 3.0]),
             (LogNormal, ms, [8.0, 3.0]), (Weibull, ms, [8.0, 3.0]),
+            (Weibull, (:mean, :shape), [8.0, 3.0]),
             (InverseGaussian, ms, [8.0, 3.0]), (Beta, ms, [0.3, 0.1]),
             (
                 SkewNormal, (:centre, :mass_below_centre, :scale),
@@ -598,6 +599,7 @@ end
         (Beta, (:mean, :sd), [0.3, 0.1], [0.6, 0.2], [0.5, 0.9]),
         (InverseGaussian, (:mean, :sd), [3.0, 2.0], [1.0, 1.0], [3.0, -2.0]),
         (Weibull, (:mean, :sd), [8.0, 3.0], [8.0, 1.0], [-8.0, 3.0]),
+        (Weibull, (:mean, :shape), [8.0, 3.0], [3.0, 0.8], [8.0, -0.3]),
         (
             NegativeBinomial, (:mean, :overdispersion),
             [8.0, 0.5], [3.0, 1.0], [-8.0, 0.5],

@@ -535,6 +535,8 @@ end
         (LogNormal, (; mean = 8.0, sd = 0.0)),
         (Gamma, (; mean = 0.0, shape = 2.0)),
         (Gamma, (; rate = 0.0, shape = 2.0)),
+        (Weibull, (; mean = 0.0, shape = 2.0)),
+        (Weibull, (; mean = 8.0, shape = 0.0)),
         (Exponential, (; rate = 0.0)),
         (SkewNormal, (; centre = 0.0, mass_below_centre = 0.0, scale = 1.0)),
     )

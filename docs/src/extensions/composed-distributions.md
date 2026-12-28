@@ -21,7 +21,7 @@ tree = sequential(
 composed_to_table(tree)
 ```
 
-`compose` cannot rebuild a tree from the table of one with a reparameterised law, because the table does not list the law's family.
+`compose(composed_to_table(tree))` rebuilds the tree.
 
 ## Public API
 
