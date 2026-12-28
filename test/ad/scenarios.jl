@@ -44,10 +44,10 @@ end
 #     test_working_backend("ForwardDiff"; category = :latent)
 # end
 
-# Second-order Enzyme through the Weibull conversion. Reverse mode is right
-# through `loglikelihood`, which converts once, and fails for a sum of log
-# densities, which convert one at a time. Both modes are in one item so that
-# either Enzyme job runs it.
+# Second-order Enzyme through the Weibull conversion, in reverse mode both
+# through `loglikelihood`, which converts once, and for a sum of log densities,
+# which convert one at a time. Both modes are in one item so that either Enzyme
+# job runs it.
 #
 # Deliberately NOT testing the Mooncake side here or anywhere else in
 # this package: `SecondOrder(AutoForwardDiff(), AutoMooncake())` over
@@ -71,10 +71,87 @@ end
     g(θ) = ADFixtures._weibull_meansd_loglikelihood(θ, ADFixtures._OBS)
     H_rev = DifferentiationInterface.hessian(g, rev, θ)
     @test H_rev ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
-    # An error, or sometimes a wrong matrix.
-    @test_broken isapprox(
-        DifferentiationInterface.hessian(f, rev, θ), H_ref; rtol = 1.0e-6
+    # One conversion for each observation.
+    H_each = DifferentiationInterface.hessian(f, rev, θ)
+    @test H_each ≈ H_ref rtol = 1.0e-6 atol = 1.0e-6
+end
+
+# ForwardDiff's numbers inside Enzyme reverse. A rule that took them would lose
+# the second derivatives without an error.
+@testitem "Hessians through the Enzyme rules" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using ADFixtures: Bernoulli, NegativeBinomial, Normal, Poisson, logpdf
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: GLMDistribution, reparameterise
+    X, counts = ADFixtures._GLM_X, ADFixtures._GLM_COUNTS
+    reals, n = ADFixtures._GLM_REALS, length(ADFixtures._GLM_COUNTS)
+    glm(D, X, beta; pars...) = GLMDistribution(
+        D, X, beta; check_args = false, pars...
     )
+    cases = (
+        "one count" => (
+            θ -> logpdf(
+                reparameterise(
+                    NegativeBinomial; mean = θ[1], overdispersion = θ[2],
+                    check_args = false
+                ), 3
+            ), [2.0, 0.5],
+        ),
+        "Poisson" => (θ -> logpdf(glm(Poisson, X, θ), counts), [0.3, -0.2]),
+        "NegativeBinomial" => (
+            θ -> logpdf(
+                glm(NegativeBinomial, X, θ[1:2]; overdispersion = θ[3]), counts
+            ), [0.3, -0.2, 0.5],
+        ),
+        "Normal, with fitted observations" => (
+            θ -> logpdf(glm(Normal, X, θ[1:2]; sd = θ[3]), θ[4:end]),
+            [0.3, -0.2, 0.8, reals...],
+        ),
+        "Bernoulli" => (
+            θ -> logpdf(glm(Bernoulli, X, θ), isodd.(1:n)), [0.3, -0.2],
+        ),
+        "every input of the linear predictor" => (
+            θ -> logpdf(
+                glm(
+                    Poisson, reshape(θ[1:(2n)], n, 2), θ[(2n + 1):(2n + 2)];
+                    intercept = θ[2n + 3], offset = θ[(2n + 4):end]
+                ), counts
+            ), [vec(X); 0.3; -0.2; 0.5; ADFixtures._GLM_OFFSET],
+        ),
+    )
+    slope(θ, v, f) = ForwardDiff.derivative(h -> f(θ .+ h .* v), 0.0)
+    mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+    @testset "$(name)" for (name, (f, θ)) in cases
+        H = ForwardDiff.hessian(f, θ)
+        for j in eachindex(θ)
+            v = float(eachindex(θ) .== j)
+            col, = Enzyme.gradient(
+                mode, Enzyme.Const(slope), θ, Enzyme.Const(v), Enzyme.Const(f)
+            )
+            @test col ≈ H[:, j]
+        end
+    end
+end
+
+# The other parameter in a smaller type than the covariates.
+@testitem "GLM with a Float32 sd or dispersion under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    X, θ = ADFixtures._GLM_X, Float32[0.3, -0.2, 0.5, 0.8]
+    rev = ADTypes.AutoEnzyme(mode = Enzyme.Reverse)
+    for (f, y) in (
+            (ADFixtures._glm_normal, ADFixtures._GLM_REALS),
+            (ADFixtures._glm_negbin, ADFixtures._GLM_COUNTS),
+        )
+        data = DifferentiationInterface.Constant.((X, y))
+        got = DifferentiationInterface.gradient(f, rev, θ, data...)
+        ref = DifferentiationInterface.gradient(
+            f, ADTypes.AutoForwardDiff(), Float64.(θ), data...
+        )
+        @test eltype(got) == Float32
+        @test got ≈ ref rtol = 1.0e-5
+    end
 end
 
 # The scenarios take their data as an argument. Enzyme compiles data that the

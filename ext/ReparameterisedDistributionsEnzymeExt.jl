@@ -3,10 +3,6 @@
 # supplies the real derivative via an implicit-function-theorem
 # correction; this rule must stay paired with that correction or the
 # gradient goes silently wrong.
-#
-# A Hessian of a `Weibull` works with Enzyme forward mode. Reverse mode fails
-# when several `logpdf` calls each convert, but works through `loglikelihood`,
-# which converts once.
 module ReparameterisedDistributionsEnzymeExt
 
 using ReparameterisedDistributions: _at_invalid, _solve_moment_equation,
@@ -26,6 +22,14 @@ EnzymeRules.inactive(::typeof(_at_invalid), args...) = nothing
 # a rule. These rules handle a constant `X` and an active one alike.
 
 _data(x::_Data) = x.data
+
+# What the reverse rules take: plain numbers, not those of ForwardDiff. A rule
+# multiplies the adjoint by a derivative, which for ForwardDiff's numbers would
+# lose the second derivatives, so there Enzyme differentiates the function
+# itself. The linear predictor is linear in all but `X`, so only `X` is limited
+# there. A forward rule has no such limit.
+const _Number = Union{AbstractFloat, Integer}
+const _Numbers = AbstractArray{<:_Number}
 
 # The tangent of an argument, or `nothing` for a constant. With runtime
 # activity, Enzyme also marks constant data by passing the data itself as its
@@ -73,8 +77,8 @@ end
 
 function EnzymeRules.augmented_primal(
         config::RevConfigWidth{1}, ::Const{typeof(_linear_predictor)},
-        ::Type, X::Annotation{<:_Data}, beta::Annotation,
-        intercept::Annotation, offset::Annotation
+        ::Type, X::Annotation{<:_Data{<:_Numbers}},
+        beta::Annotation, intercept::Annotation, offset::Annotation
     )
     eta = _linear_predictor(X.val, beta.val, intercept.val, offset.val)
     deta = zero(eta)
@@ -108,15 +112,15 @@ end
 
 function EnzymeRules.reverse(
         ::RevConfigWidth{1}, ::Const{typeof(_linear_predictor)}, ::Type,
-        tape, X::Annotation{<:_Data}, beta::Annotation,
-        intercept::Annotation, offset::Annotation
+        tape, X::Annotation{<:_Data{<:_Numbers}},
+        beta::Annotation, intercept::Annotation, offset::Annotation
     )
     deta, X_kept, beta_kept = tape
     dX, dbeta, doffset = _shadow(X), _shadow(beta), _shadow(offset)
     dbeta === nothing || (dbeta .+= X_kept' * deta)
     dX === nothing || _add_outer!(_data(dX), deta, beta_kept)
     doffset === nothing || (doffset .+= deta)
-    d_intercept = intercept isa Active ? sum(deta) : nothing
+    d_intercept = _scalar(intercept, sum(deta), true)
     fill!(deta, 0)
     return (nothing, nothing, d_intercept, nothing)
 end
@@ -136,8 +140,8 @@ function _accumulate!(x, d, g)
     return nothing
 end
 
-# The derivative returned for a scalar argument.
-_scalar(::Active, d, g) = d * g
+# The derivative returned for a scalar argument, in its own type.
+_scalar(::Active{T}, d, g) where {T} = convert(T, d * g)
 _scalar(::Annotation, d, g) = nothing
 
 # The incoming adjoint: zero when the kernel's value is not differentiated.
@@ -150,14 +154,14 @@ for (f, fg) in (
     )
     @eval function EnzymeRules.augmented_primal(
             config::RevConfigWidth{1}, ::Const{typeof($f)}, ::Type,
-            y::Annotation, eta::Annotation
+            y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers}
         )
         val, g = $fg(y.val, eta.val)
         return AugmentedReturn(_primal(config, val), nothing, g)
     end
     @eval function EnzymeRules.reverse(
             ::RevConfigWidth{1}, ::Const{typeof($f)}, dret, g,
-            y::Annotation, eta::Annotation
+            y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers}
         )
         _accumulate!(eta, _adjoint(dret), g)
         return (nothing, nothing)
@@ -166,7 +170,8 @@ end
 
 function EnzymeRules.augmented_primal(
         config::RevConfigWidth{1}, ::Const{typeof(_negbin_log)}, ::Type,
-        y::Annotation, eta::Annotation, a::Annotation
+        y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers},
+        a::Annotation{<:_Number}
     )
     val, g, g_a = _negbin_log_grad(y.val, eta.val, a.val)
     return AugmentedReturn(_primal(config, val), nothing, (g, g_a))
@@ -174,7 +179,8 @@ end
 
 function EnzymeRules.reverse(
         ::RevConfigWidth{1}, ::Const{typeof(_negbin_log)}, dret, tape,
-        y::Annotation, eta::Annotation, a::Annotation
+        y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers},
+        a::Annotation{<:_Number}
     )
     g, g_a = tape
     d = _adjoint(dret)
@@ -184,7 +190,8 @@ end
 
 function EnzymeRules.augmented_primal(
         config::RevConfigWidth{1}, ::Const{typeof(_negbin_loglik)}, ::Type,
-        y::Annotation{<:Real}, mean::Annotation, a::Annotation
+        y::Annotation{<:_Number}, mean::Annotation{<:_Number},
+        a::Annotation{<:_Number}
     )
     val, g, g_a = _negbin_loglik_grad(y.val, mean.val, a.val)
     return AugmentedReturn(_primal(config, val), nothing, (g, g_a))
@@ -192,7 +199,8 @@ end
 
 function EnzymeRules.reverse(
         ::RevConfigWidth{1}, ::Const{typeof(_negbin_loglik)}, dret, tape,
-        y::Annotation{<:Real}, mean::Annotation, a::Annotation
+        y::Annotation{<:_Number}, mean::Annotation{<:_Number},
+        a::Annotation{<:_Number}
     )
     g, g_a = tape
     d = _adjoint(dret)
@@ -201,7 +209,8 @@ end
 
 function EnzymeRules.augmented_primal(
         config::RevConfigWidth{1}, ::Const{typeof(_normal_id)}, ::Type,
-        y::Annotation, eta::Annotation, sd::Annotation
+        y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers},
+        sd::Annotation{<:_Number}
     )
     val, g, g_y, g_sd = _normal_id_grad(y.val, eta.val, sd.val)
     return AugmentedReturn(_primal(config, val), nothing, (g, g_y, g_sd))
@@ -209,7 +218,8 @@ end
 
 function EnzymeRules.reverse(
         ::RevConfigWidth{1}, ::Const{typeof(_normal_id)}, dret, tape,
-        y::Annotation, eta::Annotation, sd::Annotation
+        y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers},
+        sd::Annotation{<:_Number}
     )
     g, g_y, g_sd = tape
     d = _adjoint(dret)
