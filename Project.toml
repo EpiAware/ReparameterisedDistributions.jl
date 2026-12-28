@@ -29,7 +29,7 @@ ReparameterisedDistributionsReverseDiffExt = "ReverseDiff"
 ReparameterisedDistributionsTestExt = "Test"
 
 [sources]
-EpiAwareADTools = {rev = "47c66224f70e08388ffecfef80064b6e1c9517c5", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 
 [compat]
 ChainRulesCore = "1"
