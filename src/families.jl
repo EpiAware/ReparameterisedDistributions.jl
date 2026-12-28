@@ -3,9 +3,13 @@
 # at every call site before `to_native` runs, so an invalid point yields
 # `-Inf` rather than an error raised mid-gradient.
 
+# 1 / x, as a function so that the Enzyme extension can give it a rule.
+_inverse(x) = inv(x)
+
 # Any family registered by mean and standard deviation, given the variance
 # instead. The check goes through the standard deviation too, and only for a
-# positive variance, so `sqrt` never sees a negative one.
+# positive variance. Enzyme in reverse mode runs its `sqrt` for a negative one
+# all the same, so `max` keeps that from raising.
 function to_native(::Type{D}, ::Val{(:mean, :var)}, vals) where {D}
     mean, var = vals
     return to_native(D, Val((:mean, :sd)), (mean, sqrt(var)))
@@ -13,7 +17,8 @@ end
 
 function valid_moments(::Type{D}, ::Val{(:mean, :var)}, vals) where {D}
     mean, var = vals
-    return var > 0 && valid_moments(D, Val((:mean, :sd)), (mean, sqrt(var)))
+    sd = sqrt(max(var, zero(var)))
+    return var > 0 && valid_moments(D, Val((:mean, :sd)), (mean, sd))
 end
 
 function parameter_support(::Type{D}, ::Val{(:mean, :var)}) where {D}
@@ -36,11 +41,12 @@ end
 # build exactly the same, valid native distribution as a positive one.
 #
 # Restates `to_native`'s `(sd / mean)^2`: if that overflows, `s2` follows
-# it to `Inf` and `logpdf` gives `NaN`, not `-Inf`.
+# it to `Inf` and `logpdf` gives `NaN`, not `-Inf`. If it rounds to 0, the
+# native sigma is 0.
 function valid_moments(::Type{LogNormal}, ::Val{(:mean, :sd)}, vals)
     mean, sd = vals
     return isfinite(mean) && isfinite(sd) && mean > 0 && sd > 0 &&
-        isfinite((sd / mean)^2)
+        0 < (sd / mean)^2 < Inf
 end
 
 # Gamma by mean and standard deviation. A Gamma(shape, scale) has
@@ -130,7 +136,8 @@ end
 
 # NegativeBinomial by its variance or standard deviation. The variance is
 #   var = mean + a * mean^2
-# so it cannot be below the mean. At the mean this is the Poisson.
+# so it cannot be below the mean. At the mean this is the Poisson. The Enzyme
+# extension has a rule for it.
 _overdispersion(mean, var) = (var - mean) / mean / mean
 
 function to_native(::Type{NegativeBinomial}, ::Val{(:mean, :var)}, vals)
@@ -210,7 +217,7 @@ end
 # `(:shape, :rate)`: `_canonical` sorts alphabetically, and 'r' < 's'.
 function to_native(::Type{Gamma}, ::Val{(:rate, :shape)}, vals)
     rate, shape = vals
-    return Gamma(shape, 1 / rate; check_args = false)
+    return Gamma(shape, _inverse(rate); check_args = false)
 end
 
 function valid_moments(::Type{Gamma}, ::Val{(:rate, :shape)}, vals)

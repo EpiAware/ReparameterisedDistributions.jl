@@ -9,32 +9,46 @@
 # every backend the kit knows about; add/trim backends and categories to
 # match the package afterwards (this file is write-once).
 
-@testitem "ForwardDiff gradients (marginal)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
-    test_working_backend("ForwardDiff")
+@testitem "ForwardDiff gradients" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("ForwardDiff"; category)
+    end
 end
 
-@testitem "ReverseDiff (tape) gradients (marginal)" tags = [:ad, :reversediff] setup = [ADHelpers] begin
-    test_working_backend("ReverseDiff (tape)")
+@testitem "ReverseDiff (tape) gradients" tags = [:ad, :reversediff] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("ReverseDiff (tape)"; category)
+    end
 end
 
-@testitem "ReverseDiff (compiled) gradients (marginal)" tags = [:ad, :reversediff_compiled] setup = [ADHelpers] begin
-    test_working_backend("ReverseDiff (compiled)")
+@testitem "ReverseDiff (compiled) gradients" tags = [:ad, :reversediff_compiled] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("ReverseDiff (compiled)"; category)
+    end
 end
 
-@testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers] begin
-    test_working_backend("Enzyme forward")
+@testitem "Enzyme forward gradients" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("Enzyme forward"; category)
+    end
 end
 
-@testitem "Enzyme reverse gradients (marginal)" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers] begin
-    test_working_backend("Enzyme reverse")
+@testitem "Enzyme reverse gradients" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("Enzyme reverse"; category)
+    end
 end
 
-@testitem "Mooncake reverse gradients (marginal)" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers] begin
-    test_working_backend("Mooncake reverse")
+@testitem "Mooncake reverse gradients" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("Mooncake reverse"; category)
+    end
 end
 
-@testitem "Mooncake forward gradients (marginal)" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers] begin
-    test_working_backend("Mooncake forward")
+@testitem "Mooncake forward gradients" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("Mooncake forward"; category)
+    end
 end
 
 # Add latent (or other) scenario groups as the package needs, e.g.:
@@ -78,7 +92,7 @@ end
 
 # ForwardDiff's numbers inside Enzyme reverse. A rule that took them would lose
 # the second derivatives without an error.
-@testitem "Hessians through the Enzyme rules" tags = [
+@testitem "Enzyme rules: Hessians, and gradients with runtime activity" tags = [
     :ad, :enzyme, :enzyme_reverse,
 ] setup = [ADHelpers] begin
     using ADFixtures: Bernoulli, NegativeBinomial, Normal, Poisson, logpdf
@@ -97,6 +111,30 @@ end
                     check_args = false
                 ), 3
             ), [2.0, 0.5],
+        ),
+        "one count, by dispersion" => (
+            θ -> logpdf(
+                reparameterise(
+                    NegativeBinomial; mean = θ[1], dispersion = θ[2],
+                    check_args = false
+                ), 3
+            ), [2.0, 0.5],
+        ),
+        "one count, by sd" => (
+            θ -> logpdf(
+                reparameterise(
+                    NegativeBinomial; mean = θ[1], sd = θ[2],
+                    check_args = false
+                ), 3
+            ), [2.0, 2.5],
+        ),
+        "Gamma by rate" => (
+            θ -> logpdf(
+                reparameterise(
+                    ADFixtures.Gamma; rate = θ[1], shape = θ[2],
+                    check_args = false
+                ), 3.0
+            ), [0.5, 3.0],
         ),
         "Poisson" => (θ -> logpdf(glm(Poisson, X, θ), counts), [0.3, -0.2]),
         "NegativeBinomial" => (
@@ -123,6 +161,8 @@ end
     slope(θ, v, f) = ForwardDiff.derivative(h -> f(θ .+ h .* v), 0.0)
     mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
     @testset "$(name)" for (name, (f, θ)) in cases
+        g, = Enzyme.gradient(mode, Enzyme.Const(f), θ)
+        @test g ≈ ForwardDiff.gradient(f, θ)
         H = ForwardDiff.hessian(f, θ)
         for j in eachindex(θ)
             v = float(eachindex(θ) .== j)
@@ -373,6 +413,72 @@ end
             @test g ≈ ForwardDiff.derivative(0.0) do t
                 loglik(map((z, dz) -> z .+ t .* dz, x, d)...)
             end
+        end
+    end
+end
+
+# An array passed as its own tangent. With runtime activity that is how Enzyme
+# marks a constant, so it adds no slope and is not written to. Without it, it is
+# a direction.
+@testitem "GLM inputs passed as their own tangent under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using ADFixtures: Bernoulli, NegativeBinomial, Normal, Poisson, logpdf
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: GLMDistribution
+    using Enzyme: Active, Const, Duplicated
+    function score(::Type{D}, X, beta, offset, y, pars) where {D}
+        return logpdf(
+            GLMDistribution(D, X, beta; offset, check_args = false, pars...), y
+        )
+    end
+    normal(X, beta, offset, y) = score(Normal, X, beta, offset, y, (; sd = 0.8))
+    negbin(X, beta, offset, y) =
+        score(NegativeBinomial, X, beta, offset, y, (; overdispersion = 0.5))
+    poisson(X, beta, offset, y) = score(Poisson, X, beta, offset, y, (;))
+    bernoulli(X, beta, offset, y) = score(Bernoulli, X, beta, offset, y, (;))
+
+    # The slope in the directions `dirs`, where `nothing` is a constant.
+    function slope(f, x, dirs)
+        return ForwardDiff.derivative(0.0) do t
+            f(map((z, d) -> d === nothing ? z : z .+ t .* d, x, dirs)...)
+        end
+    end
+    fwd = Enzyme.set_runtime_activity(Enzyme.Forward)
+    rev = Enzyme.set_runtime_activity(Enzyme.Reverse)
+    counts, binary = Float64.(ADFixtures._GLM_COUNTS), ADFixtures._GLM_BINARY
+    @testset "$f, input $i" for (f, y, n) in (
+                (normal, ADFixtures._GLM_REALS, 4), (negbin, counts, 3),
+                (poisson, counts, 3), (bernoulli, Float64.(binary), 3),
+            ), i in 1:n
+        x = (copy(ADFixtures._GLM_X), [0.3, -0.2], copy(ADFixtures._GLM_OFFSET))
+        x = (x..., copy(y))
+        kept = deepcopy(x)
+        # The other inputs have tangents of their own. The counts are constant.
+        dirs = ntuple(k -> k > n ? nothing : 0.1 .* x[k] .+ 0.2, 4)
+        function args(tangents)
+            return ntuple(4) do k
+                tangents[k] === nothing ? Const(x[k]) :
+                    Duplicated(x[k], tangents[k])
+            end
+        end
+        itself = Base.setindex(dirs, x[i], i)
+        others = Base.setindex(dirs, nothing, i)
+
+        got = only(Enzyme.autodiff(fwd, Const(f), args(itself)...))
+        @test got ≈ slope(f, x, others)
+        got = only(Enzyme.autodiff(Enzyme.Forward, Const(f), args(itself)...))
+        @test got ≈ slope(f, x, itself)
+        @test x == kept
+
+        grads = map(d -> d === nothing ? nothing : zero(d), dirs)
+        shadows = Base.setindex(grads, x[i], i)
+        Enzyme.autodiff(rev, Const(f), Active, args(shadows)...)
+        @test x == kept
+        for k in 1:n
+            k == i && continue
+            alone = ntuple(j -> j == k ? dirs[k] : nothing, 4)
+            @test sum(grads[k] .* dirs[k]) ≈ slope(f, x, alone)
         end
     end
 end

@@ -215,29 +215,34 @@ _log1mexp(x) = x > -0.7 ? log(-expm1(x)) : log1p(-exp(x))
 
 const _NegBinWrapper = Reparameterised{NegativeBinomial}
 
-function _mean_overdispersion(
-        d::Reparameterised{NegativeBinomial, (:mean, :overdispersion)}
-    )
-    return d.vals
+# The mean and overdispersion. The conversion can overflow at invalid
+# parameters, where its derivative would be `NaN`. They give a constant -1
+# instead, which is invalid too.
+_mean_overdispersion(::Val{(:mean, :overdispersion)}, vals) = vals
+function _mean_overdispersion(::Val{names}, vals) where {names}
+    mean = NamedTuple{names}(vals).mean
+    a = _valid(NegativeBinomial, Val(names), vals) ?
+        _overdispersion(Val(names), vals) : oftype(mean, -1)
+    return mean, a
 end
 function _mean_overdispersion(
-        d::Reparameterised{NegativeBinomial, (:dispersion, :mean)}
-    )
-    dispersion, mean = d.vals
-    return mean, inv(dispersion)
+        d::Reparameterised{NegativeBinomial, names}
+    ) where {names}
+    return _mean_overdispersion(Val(names), d.vals)
 end
-function _mean_overdispersion(
-        d::Reparameterised{NegativeBinomial, (:mean, :var)}
-    )
-    mean, var = d.vals
-    return mean, _overdispersion(mean, var)
+# `f(mean, a)`, in one step with the conversion.
+function _from_mean(
+        f::F, d::Reparameterised{NegativeBinomial, names}
+    ) where {F, names}
+    return _one_step(d.vals) do vals
+        return f(_mean_overdispersion(Val(names), vals)...)
+    end
 end
-# `abs` keeps a negative standard deviation invalid.
-function _mean_overdispersion(
-        d::Reparameterised{NegativeBinomial, (:mean, :sd)}
-    )
-    mean, sd = d.vals
-    return mean, _overdispersion(mean, sd * abs(sd))
+_overdispersion(::Val{(:dispersion, :mean)}, vals) = _inverse(first(vals))
+_overdispersion(::Val{(:mean, :var)}, vals) = _overdispersion(vals...)
+function _overdispersion(::Val{(:mean, :sd)}, vals)
+    mean, sd = vals
+    return _overdispersion(mean, sd^2)
 end
 
 # The density holds where the native parameters do not, so building one does not
@@ -356,17 +361,13 @@ function _negbin_loglik_grad(y, mean, a)
 end
 
 function logpdf(d::_NegBinWrapper, y::Real)
-    return _one_step(
-        (mean, a) -> _negbin_loglik(y, mean, a), _mean_overdispersion(d)...
-    )
+    return _from_mean((mean, a) -> _negbin_loglik(y, mean, a), d)
 end
 
 pdf(d::_NegBinWrapper, y::Real) = exp(logpdf(d, y))
 
 function loglikelihood(d::_NegBinWrapper, y::AbstractArray{<:Real})
-    return _one_step(
-        (mean, a) -> _negbin_loglik(y, mean, a), _mean_overdispersion(d)...
-    )
+    return _from_mean((mean, a) -> _negbin_loglik(y, mean, a), d)
 end
 
 # The distribution functions, from whichever tail is smaller. Between counts
@@ -392,9 +393,7 @@ for (f, lower, small, large) in (
         return below == $lower ? $small(log_p) : $large(log_p)
     end
     @eval function $f(d::_NegBinWrapper, x::Real)
-        return _one_step(
-            (mean, a) -> $kernel(x, mean, a), _mean_overdispersion(d)...
-        )
+        return _from_mean((mean, a) -> $kernel(x, mean, a), d)
     end
 end
 
