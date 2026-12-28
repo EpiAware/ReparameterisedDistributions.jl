@@ -37,6 +37,7 @@ Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc 
 - [Public API](lib/public.md): Full public API reference for ReparameterisedDistributions.jl.
 - [Internal API](lib/internals.md): Internal implementation documentation for ReparameterisedDistributions.jl.
 - [ChainRulesCore](extensions/chain-rules-core.md): `ReparameterisedDistributionsChainRulesCoreExt` is loaded automatically when ChainRulesCore is available alongside ReparameterisedDistributions.
+- [ComposedDistributions](extensions/composed-distributions.md): `ReparameterisedDistributionsComposedDistributionsExt` is loaded automatically when ComposedDistributions is available alongside ReparameterisedDistributions.
 - [Enzyme](extensions/enzyme.md): `ReparameterisedDistributionsEnzymeExt` is loaded automatically when Enzyme is available alongside ReparameterisedDistributions.
 - [Mooncake](extensions/mooncake.md): `ReparameterisedDistributionsMooncakeExt` is loaded automatically when Mooncake is available alongside ReparameterisedDistributions.
 - [ReverseDiff](extensions/reverse-diff.md): `ReparameterisedDistributionsReverseDiffExt` is loaded automatically when ReverseDiff is available alongside ReparameterisedDistributions.

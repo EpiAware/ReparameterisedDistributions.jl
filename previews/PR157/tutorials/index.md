@@ -94,6 +94,7 @@ logpdf(censored(empty; lower = 0.5), 0.5)
 |  `InverseGaussian` |                          `mean`, `var` |                                                          as above, given the variance |
 |          `Weibull` |                           `mean`, `sd` | numeric: the CV pins the shape by one equation; the scale then follows in closed form |
 |          `Weibull` |                          `mean`, `var` |                                                          as above, given the variance |
+|          `Weibull` |                        `mean`, `shape` |                                  `scale = mean / Γ(1 + 1/shape)`; the shape is native |
 
 `Weibull(mean, sd)` has no exact closed form. Its gradient stays exact under automatic differentiation.
 
