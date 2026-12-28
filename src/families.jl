@@ -406,9 +406,14 @@ end
 # The shape follows from the solved root; the scale then follows in closed form,
 # `b = mean / Γ(1 + 1/a) = mean * exp(-logΓ(1 + u))`. The solve is one step for
 # ReverseDiff, as in `solve_moment`.
-function to_native(::Type{Weibull}, names::Val{(:mean, :sd)}, vals)
+#
+# Both `@inline`s are for Hessians by Enzyme in reverse mode. As calls of their
+# own, the conversion or the solve crash it when several densities each convert.
+@inline function to_native(
+        ::Type{Weibull}, names::Val{(:mean, :sd)}, vals
+    )
     s = _one_step(vals) do v
-        return _differentiable_root(
+        return @inline _differentiable_root(
             Weibull, names, _weibull_residual, _weibull_deriv,
             _weibull_root(map(primal, v)), v
         )
