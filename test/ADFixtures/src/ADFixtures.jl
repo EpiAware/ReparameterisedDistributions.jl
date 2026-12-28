@@ -395,6 +395,22 @@ module ADFixtures
             _gamma_meanshape_loglik([-θ[1], θ[2]], obs)
     end
 
+    # `f` with each parameter in turn at an impossible value, plus `f` at good
+    # ones, so that the right gradient is not zero. `θ` is the impossible values
+    # and then the good ones. The conversion's derivative can overflow at the
+    # impossible ones, where a backend can give `NaN`.
+    struct _BesideImpossible{F}
+        f::F
+    end
+    function (beside::_BesideImpossible)(θ, obs)
+        n = length(θ) ÷ 2
+        total = beside.f(θ[(n + 1):end], obs)
+        for i in 1:n
+            total += beside.f([θ[j == i ? j : n + j] for j in 1:n], obs)
+        end
+        return total
+    end
+
     function _frechet_mean(θ, scale)
         return mean(Frechet(θ[1], scale))
     end
@@ -637,7 +653,52 @@ module ADFixtures
             ),
         )
 
-        for (name, f, θ, contexts) in cases
+        families = (
+            ("LogNormal(mean, sd)", _meansd_loglik, [8.0, 2.0], reals),
+            ("LogNormal(mean, var)", _meanvar_loglik, [8.0, 4.0], reals),
+            ("Gamma(mean, sd)", _gamma_meansd_loglik, [8.0, 3.0], reals),
+            ("Gamma(mean, var)", _gamma_meanvar_loglik, [8.0, 9.0], reals),
+            ("Gamma(mean, shape)", _gamma_meanshape_loglik, [8.0, 3.0], reals),
+            ("Gamma(rate, shape)", _gamma_rateshape_loglik, [0.5, 3.0], reals),
+            (
+                "NegativeBinomial(mean, overdispersion)", _nbinom_loglik,
+                [10.0, 0.1], counts,
+            ),
+            (
+                "NegativeBinomial(dispersion, mean)",
+                _nbinom_dispersion_loglik, [2.0, 10.0], counts,
+            ),
+            (
+                "NegativeBinomial(mean, sd)", _nbinom_meansd_loglik,
+                [8.0, 5.0], counts,
+            ),
+            (
+                "NegativeBinomial(mean, var)", _nbinom_meanvar_loglik,
+                [8.0, 25.0], counts,
+            ),
+            ("Exponential(rate)", _exponential_rate_loglik, [0.5], reals),
+            (
+                "SkewNormal(centre, mass_below_centre, scale)",
+                _skewnormal_loglik, [8.0, 0.3, 2.0], reals,
+            ),
+            ("Beta(mean, sd)", _beta_meansd_loglik, [0.3, 0.1], props),
+            ("Normal(mean, sd)", _normal_meansd_loglik, [8.0, 3.0], reals),
+            (
+                "InverseGaussian(mean, sd)", _invgauss_meansd_loglik,
+                [3.0, 2.0], reals,
+            ),
+            ("Weibull(mean, sd)", _weibull_meansd_loglik, [8.0, 3.0], reals),
+        )
+        impossible = (("infinite", Inf), ("zero", 0.0), ("negative", -1.0))
+        beside = [
+            (
+                "$name loglik beside $kind values", _BesideImpossible(f),
+                [fill(value, length(θ)); θ], contexts,
+            ) for (name, f, θ, contexts) in families
+                for (kind, value) in impossible
+        ]
+
+        for (name, f, θ, contexts) in (cases..., beside...)
             push!(
                 out,
                 DIT.Scenario{:gradient, :out}(

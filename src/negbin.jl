@@ -220,24 +220,24 @@ function _mean_overdispersion(
     )
     return d.vals
 end
+# The conversion can overflow at invalid parameters, where its derivative would
+# be `NaN`. They give a constant -1, which is invalid too, instead. The check
+# and the conversion are one step for ReverseDiff, as in `_evaluate`.
 function _mean_overdispersion(
-        d::Reparameterised{NegativeBinomial, (:dispersion, :mean)}
-    )
-    dispersion, mean = d.vals
-    return mean, inv(dispersion)
+        d::Reparameterised{NegativeBinomial, names}
+    ) where {names}
+    a = _one_step(d.vals) do vals
+        _valid(NegativeBinomial, Val(names), vals) ||
+            return oftype(first(vals), -1)
+        return _overdispersion(Val(names), vals)
+    end
+    return NamedTuple{names}(d.vals).mean, a
 end
-function _mean_overdispersion(
-        d::Reparameterised{NegativeBinomial, (:mean, :var)}
-    )
-    mean, var = d.vals
-    return mean, _overdispersion(mean, var)
-end
-# `abs` keeps a negative standard deviation invalid.
-function _mean_overdispersion(
-        d::Reparameterised{NegativeBinomial, (:mean, :sd)}
-    )
-    mean, sd = d.vals
-    return mean, _overdispersion(mean, sd * abs(sd))
+_overdispersion(::Val{(:dispersion, :mean)}, vals) = _inverse(first(vals))
+_overdispersion(::Val{(:mean, :var)}, vals) = _overdispersion(vals...)
+function _overdispersion(::Val{(:mean, :sd)}, vals)
+    mean, sd = vals
+    return _overdispersion(mean, sd^2)
 end
 
 # The density holds where the native parameters do not, so building one does not
