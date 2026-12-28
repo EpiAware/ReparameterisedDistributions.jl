@@ -92,7 +92,7 @@ end
 
 # ForwardDiff's numbers inside Enzyme reverse. A rule that took them would lose
 # the second derivatives without an error.
-@testitem "Hessians through the Enzyme rules" tags = [
+@testitem "Enzyme rules: Hessians, and gradients with runtime activity" tags = [
     :ad, :enzyme, :enzyme_reverse,
 ] setup = [ADHelpers] begin
     using ADFixtures: Bernoulli, NegativeBinomial, Normal, Poisson, logpdf
@@ -161,6 +161,8 @@ end
     slope(θ, v, f) = ForwardDiff.derivative(h -> f(θ .+ h .* v), 0.0)
     mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
     @testset "$(name)" for (name, (f, θ)) in cases
+        g, = Enzyme.gradient(mode, Enzyme.Const(f), θ)
+        @test g ≈ ForwardDiff.gradient(f, θ)
         H = ForwardDiff.hessian(f, θ)
         for j in eachindex(θ)
             v = float(eachindex(θ) .== j)
