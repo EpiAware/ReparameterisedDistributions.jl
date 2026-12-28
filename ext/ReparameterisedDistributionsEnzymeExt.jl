@@ -8,7 +8,8 @@ module ReparameterisedDistributionsEnzymeExt
 using ReparameterisedDistributions: _at_invalid, _solve_moment_equation,
     _Data, _linear_predictor, _poisson_log, _poisson_log_grad, _negbin_log,
     _negbin_log_grad, _negbin_loglik, _negbin_loglik_grad, _normal_id,
-    _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad
+    _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad, _inverse,
+    _overdispersion
 using Enzyme: Enzyme, Active, Annotation, BatchDuplicated, Const, Duplicated
 using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, FwdConfigWidth,
     RevConfigWidth, needs_primal, needs_shadow
@@ -166,6 +167,39 @@ for (f, fg) in (
         _accumulate!(eta, _adjoint(dret), g)
         return (nothing, nothing)
     end
+end
+
+# Two conversions that divide. Without a rule they are compiled into their
+# caller and can run before the check on the parameters, which gives a `NaN`
+# gradient at 0 or at an infinite value.
+function EnzymeRules.augmented_primal(
+        config::RevConfigWidth{1}, ::Const{typeof(_inverse)}, ::Type,
+        x::Annotation{<:_Number}
+    )
+    val = _inverse(x.val)
+    return AugmentedReturn(_primal(config, val), nothing, -val^2)
+end
+function EnzymeRules.reverse(
+        ::RevConfigWidth{1}, ::Const{typeof(_inverse)}, dret, g,
+        x::Annotation{<:_Number}
+    )
+    return (_scalar(x, _adjoint(dret), g),)
+end
+
+function EnzymeRules.augmented_primal(
+        config::RevConfigWidth{1}, ::Const{typeof(_overdispersion)}, ::Type,
+        mean::Annotation{<:_Number}, var::Annotation{<:_Number}
+    )
+    a, by_var = _overdispersion(mean.val, var.val), inv(mean.val)^2
+    grads = (-by_var - 2 * a / mean.val, by_var)
+    return AugmentedReturn(_primal(config, a), nothing, grads)
+end
+function EnzymeRules.reverse(
+        ::RevConfigWidth{1}, ::Const{typeof(_overdispersion)}, dret, grads,
+        mean::Annotation{<:_Number}, var::Annotation{<:_Number}
+    )
+    d = _adjoint(dret)
+    return (_scalar(mean, d, grads[1]), _scalar(var, d, grads[2]))
 end
 
 function EnzymeRules.augmented_primal(

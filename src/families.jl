@@ -3,9 +3,8 @@
 # at every call site before `to_native` runs, so an invalid point yields
 # `-Inf` rather than an error raised mid-gradient.
 
-# 1 / x, as a call of its own. Compiled into its caller, it gives a `NaN`
-# gradient at 0 under Enzyme in reverse mode, even behind a check on `x`.
-@noinline _inverse(x) = inv(x)
+# 1 / x, as a function so that the Enzyme extension can give it a rule.
+_inverse(x) = inv(x)
 
 # Any family registered by mean and standard deviation, given the variance
 # instead. The check goes through the standard deviation too, and only for a
@@ -137,7 +136,8 @@ end
 
 # NegativeBinomial by its variance or standard deviation. The variance is
 #   var = mean + a * mean^2
-# so it cannot be below the mean. At the mean this is the Poisson.
+# so it cannot be below the mean. At the mean this is the Poisson. The Enzyme
+# extension has a rule for it.
 _overdispersion(mean, var) = (var - mean) / mean / mean
 
 function to_native(::Type{NegativeBinomial}, ::Val{(:mean, :var)}, vals)
@@ -152,8 +152,7 @@ end
 
 function valid_moments(::Type{NegativeBinomial}, ::Val{(:mean, :var)}, vals)
     mean, var = vals
-    return mean > 0 && mean <= var < Inf &&
-        isfinite(_overdispersion(mean, var))
+    return mean > 0 && var >= mean && isfinite(var)
 end
 function valid_moments(::Type{NegativeBinomial}, ::Val{(:mean, :sd)}, vals)
     mean, sd = vals

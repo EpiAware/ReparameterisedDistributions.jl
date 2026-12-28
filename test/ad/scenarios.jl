@@ -112,6 +112,30 @@ end
                 ), 3
             ), [2.0, 0.5],
         ),
+        "one count, by dispersion" => (
+            θ -> logpdf(
+                reparameterise(
+                    NegativeBinomial; mean = θ[1], dispersion = θ[2],
+                    check_args = false
+                ), 3
+            ), [2.0, 0.5],
+        ),
+        "one count, by sd" => (
+            θ -> logpdf(
+                reparameterise(
+                    NegativeBinomial; mean = θ[1], sd = θ[2],
+                    check_args = false
+                ), 3
+            ), [2.0, 2.5],
+        ),
+        "Gamma by rate" => (
+            θ -> logpdf(
+                reparameterise(
+                    ADFixtures.Gamma; rate = θ[1], shape = θ[2],
+                    check_args = false
+                ), 3.0
+            ), [0.5, 3.0],
+        ),
         "Poisson" => (θ -> logpdf(glm(Poisson, X, θ), counts), [0.3, -0.2]),
         "NegativeBinomial" => (
             θ -> logpdf(
