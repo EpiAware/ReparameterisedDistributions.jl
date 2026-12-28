@@ -13,7 +13,7 @@ __precompile__(false)
 module ADFixtures
 
     using ComposedDistributions: param_names, reconstruct, sequential, uncertain
-    using ConvolvedDistributions: convolved
+    using ConvolvedDistributions: convolved, product
     using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoMooncake,
         AutoMooncakeForward, AutoEnzyme
     using DifferentiationInterface: DifferentiationInterface, Constant
@@ -647,12 +647,34 @@ module ADFixtures
         )
         return sum(logpdf(d, obs)) + logcdf(d, obs[1]) + logccdf(d, obs[2])
     end
+    # A law scaled by a fitted number, which is the last of `θ`.
+    struct _Scaled{D, names, F}
+        combine::F
+    end
+    _Scaled{D, names}(f::F) where {D, names, F} = _Scaled{D, names, F}(f)
+    function (scaled::_Scaled{D, names})(θ, obs) where {D, names}
+        vals = NamedTuple{names}(ntuple(i -> θ[i], Val(length(names))))
+        law = reparameterise(D; vals..., check_args = false)
+        d = scaled.combine(θ[end] * law, Uniform(0.5, 1.5))
+        return sum(logpdf(d, obs)) + logcdf(d, obs[1]) + logccdf(d, obs[2])
+    end
     function _windowed_cases()
         moments = (:mean, :sd)
-        return [
+        kinds = (("sum", convolved), ("product", product))
+        scaled = [
             (
-                "$D($(join(names, ", "))) in a window", _Windowed{D, names}(),
-                θ, (Constant(obs),),
+                "scaled $(nameof(D))($(join(names, ", "))) in a $kind",
+                _Scaled{D, names}(combine), θ, (Constant(_OBS),),
+            ) for (D, names, θ) in (
+                    (Gamma, moments, [8.0, 3.0, 0.8]),
+                    (LogNormal, moments, [8.0, 2.0, 0.8]),
+                    (Weibull, (:mean, :shape), [8.0, 3.0, 0.8]),
+                ) for (kind, combine) in kinds
+        ]
+        windowed = [
+            (
+                "$(nameof(D))($(join(names, ", "))) in a window",
+                _Windowed{D, names}(), θ, (Constant(obs),),
             ) for (D, names, θ, obs) in (
                     (LogNormal, moments, [8.0, 2.0], _OBS),
                     (Gamma, moments, [8.0, 3.0], _OBS),
@@ -669,6 +691,7 @@ module ADFixtures
                     ),
                 )
         ]
+        return [windowed; scaled]
     end
 
     # A composed chain, scored at the fitted parameters `θ`.
