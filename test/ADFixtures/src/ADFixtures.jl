@@ -367,17 +367,19 @@ module ADFixtures
     # multiple of the mean, so a mean of 0 is a point mass at 0. The last term
     # keeps the right gradient from being zero there.
     function _detection_loglik(θ, limit)
-        cv = θ[2]
-        below = sum((Gamma, LogNormal, Weibull, InverseGaussian)) do D
-            d = reparameterise(
-                D; mean = θ[1], sd = cv * θ[1], check_args = false
-            )
-            logcdf(d, limit) + logpdf(censored(d; lower = limit), limit) +
-                loglikelihood(censored(d; lower = limit), [limit, limit]) +
-                pdf(d, limit) + cdf(d, limit) + ccdf(d, limit) +
-                logdiffcdf(d, limit, -limit)
-        end
-        return below + _detection_last(θ)
+        return _below_limit(Gamma, θ, limit) +
+            _below_limit(LogNormal, θ, limit) +
+            _below_limit(Weibull, θ, limit) +
+            _below_limit(InverseGaussian, θ, limit) + _detection_last(θ)
+    end
+    function _below_limit(::Type{D}, θ, limit) where {D}
+        d = reparameterise(
+            D; mean = θ[1], sd = θ[2] * θ[1], check_args = false
+        )
+        return logcdf(d, limit) + logpdf(censored(d; lower = limit), limit) +
+            loglikelihood(censored(d; lower = limit), [limit, limit]) +
+            pdf(d, limit) + cdf(d, limit) + ccdf(d, limit) +
+            logdiffcdf(d, limit, -limit)
     end
     _detection_last(θ, _...) = _gamma_meansd_loglik([8.0, 8.0 * θ[2]], _OBS)
 
