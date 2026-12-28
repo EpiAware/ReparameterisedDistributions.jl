@@ -417,6 +417,72 @@ end
     end
 end
 
+# An array passed as its own tangent. With runtime activity that is how Enzyme
+# marks a constant, so it adds no slope and is not written to. Without it, it is
+# a direction.
+@testitem "GLM inputs passed as their own tangent under Enzyme" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using ADFixtures: Bernoulli, NegativeBinomial, Normal, Poisson, logpdf
+    using ForwardDiff: ForwardDiff
+    using ReparameterisedDistributions: GLMDistribution
+    using Enzyme: Active, Const, Duplicated
+    function score(::Type{D}, X, beta, offset, y, pars) where {D}
+        return logpdf(
+            GLMDistribution(D, X, beta; offset, check_args = false, pars...), y
+        )
+    end
+    normal(X, beta, offset, y) = score(Normal, X, beta, offset, y, (; sd = 0.8))
+    negbin(X, beta, offset, y) =
+        score(NegativeBinomial, X, beta, offset, y, (; overdispersion = 0.5))
+    poisson(X, beta, offset, y) = score(Poisson, X, beta, offset, y, (;))
+    bernoulli(X, beta, offset, y) = score(Bernoulli, X, beta, offset, y, (;))
+
+    # The slope in the directions `dirs`, where `nothing` is a constant.
+    function slope(f, x, dirs)
+        return ForwardDiff.derivative(0.0) do t
+            f(map((z, d) -> d === nothing ? z : z .+ t .* d, x, dirs)...)
+        end
+    end
+    fwd = Enzyme.set_runtime_activity(Enzyme.Forward)
+    rev = Enzyme.set_runtime_activity(Enzyme.Reverse)
+    counts, binary = Float64.(ADFixtures._GLM_COUNTS), ADFixtures._GLM_BINARY
+    @testset "$f, input $i" for (f, y, n) in (
+                (normal, ADFixtures._GLM_REALS, 4), (negbin, counts, 3),
+                (poisson, counts, 3), (bernoulli, Float64.(binary), 3),
+            ), i in 1:n
+        x = (copy(ADFixtures._GLM_X), [0.3, -0.2], copy(ADFixtures._GLM_OFFSET))
+        x = (x..., copy(y))
+        kept = deepcopy(x)
+        # The other inputs have tangents of their own. The counts are constant.
+        dirs = ntuple(k -> k > n ? nothing : 0.1 .* x[k] .+ 0.2, 4)
+        function args(tangents)
+            return ntuple(4) do k
+                tangents[k] === nothing ? Const(x[k]) :
+                    Duplicated(x[k], tangents[k])
+            end
+        end
+        itself = Base.setindex(dirs, x[i], i)
+        others = Base.setindex(dirs, nothing, i)
+
+        got = only(Enzyme.autodiff(fwd, Const(f), args(itself)...))
+        @test got ≈ slope(f, x, others)
+        got = only(Enzyme.autodiff(Enzyme.Forward, Const(f), args(itself)...))
+        @test got ≈ slope(f, x, itself)
+        @test x == kept
+
+        grads = map(d -> d === nothing ? nothing : zero(d), dirs)
+        shadows = Base.setindex(grads, x[i], i)
+        Enzyme.autodiff(rev, Const(f), Active, args(shadows)...)
+        @test x == kept
+        for k in 1:n
+            k == i && continue
+            alone = ntuple(j -> j == k ? dirs[k] : nothing, 4)
+            @test sum(grads[k] .* dirs[k]) ≈ slope(f, x, alone)
+        end
+    end
+end
+
 # A tape recorded at one point and replayed at others. ReverseDiff keeps the
 # branches it recorded, so a density that chooses its formula from the
 # parameters has to be one step on the tape. The points take different formulas.

@@ -12,7 +12,7 @@ using ReparameterisedDistributions: _at_invalid, _solve_moment_equation,
     _overdispersion
 using Enzyme: Enzyme, Active, Annotation, BatchDuplicated, Const, Duplicated
 using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, FwdConfigWidth,
-    RevConfigWidth, needs_primal, needs_shadow
+    RevConfigWidth, needs_primal, needs_shadow, runtime_activity
 
 EnzymeRules.inactive(::typeof(_solve_moment_equation), args...) = nothing
 EnzymeRules.inactive(::typeof(_at_invalid), args...) = nothing
@@ -34,16 +34,22 @@ const _Numbers = AbstractArray{<:_Number}
 
 # The tangent of an argument, or `nothing` for a constant. With runtime
 # activity, Enzyme also marks constant data by passing the data itself as its
-# tangent, which must be neither read as one nor written to.
-_tangent(val, dval) = !isbits(val) && val === dval ? nothing : dval
-_shadow(::Const) = nothing
-_shadow(x::Annotation) = _tangent(x.val, x.dval)
+# tangent, which must be neither read as one nor written to. Without it, data
+# passed as its own tangent is a direction like any other.
+function _tangent(config, val, dval)
+    constant = runtime_activity(config) && !isbits(val) && val === dval
+    return constant ? nothing : dval
+end
+_shadow(config, ::Const) = nothing
+_shadow(config, x::Annotation) = _tangent(config, x.val, x.dval)
 
 # The tangents of an argument as a tuple of `N`, one per batch lane.
-_lanes(::Const, ::Val{1}) = (nothing,)
-_lanes(::Const, ::Val{N}) where {N} = ntuple(_ -> nothing, Val(N))
-_lanes(x, ::Val{1}) = (_shadow(x),)
-_lanes(x, ::Val{N}) where {N} = map(d -> _tangent(x.val, d), x.dval)
+_lanes(config, ::Const, ::Val{1}) = (nothing,)
+_lanes(config, ::Const, ::Val{N}) where {N} = ntuple(_ -> nothing, Val(N))
+_lanes(config, x, ::Val{1}) = (_shadow(config, x),)
+function _lanes(config, x, ::Val{N}) where {N}
+    return map(d -> _tangent(config, x.val, d), x.dval)
+end
 
 # The tangent of `eta` in one forward lane.
 function _eta_tangent(X, beta, dX, dbeta, dintercept, doffset, n)
@@ -62,8 +68,9 @@ function EnzymeRules.forward(
     ) where {N}
     eta = _linear_predictor(X.val, beta.val, intercept.val, offset.val)
     needs_shadow(config) || return needs_primal(config) ? eta : nothing
-    dX, dbeta = _lanes(X, Val(N)), _lanes(beta, Val(N))
-    dintercept, doffset = _lanes(intercept, Val(N)), _lanes(offset, Val(N))
+    dX, dbeta, dintercept, doffset = map(
+        x -> _lanes(config, x, Val(N)), (X, beta, intercept, offset)
+    )
     # `ntuple`, because a `map` over four tuples is not inferred.
     lanes = ntuple(Val(N)) do k
         _eta_tangent(
@@ -86,8 +93,8 @@ function EnzymeRules.augmented_primal(
     # The reverse pass needs `X` for the derivative of `beta` and the other way
     # round. They are copied because the caller may overwrite them before then,
     # and Enzyme's `overwritten` does not always report it.
-    X_kept = _shadow(beta) === nothing ? nothing : copy(_data(X.val))
-    beta_kept = _shadow(X) === nothing ? nothing : copy(beta.val)
+    X_kept = _shadow(config, beta) === nothing ? nothing : copy(_data(X.val))
+    beta_kept = _shadow(config, X) === nothing ? nothing : copy(beta.val)
     return AugmentedReturn(
         needs_primal(config) ? eta : nothing,
         needs_shadow(config) ? deta : nothing, (deta, X_kept, beta_kept)
@@ -112,12 +119,12 @@ function _add_outer!(dX, deta, beta)
 end
 
 function EnzymeRules.reverse(
-        ::RevConfigWidth{1}, ::Const{typeof(_linear_predictor)}, ::Type,
+        config::RevConfigWidth{1}, ::Const{typeof(_linear_predictor)}, ::Type,
         tape, X::Annotation{<:_Data{<:_Numbers}},
         beta::Annotation, intercept::Annotation, offset::Annotation
     )
     deta, X_kept, beta_kept = tape
-    dX, dbeta, doffset = _shadow(X), _shadow(beta), _shadow(offset)
+    dX, dbeta, doffset = map(x -> _shadow(config, x), (X, beta, offset))
     dbeta === nothing || (dbeta .+= X_kept' * deta)
     dX === nothing || _add_outer!(_data(dX), deta, beta_kept)
     doffset === nothing || (doffset .+= deta)
@@ -135,8 +142,8 @@ end
 _primal(config, val) = needs_primal(config) ? val : nothing
 
 # Add `d .* g` into a duplicated vector's shadow, if it has one (see `_shadow`).
-function _accumulate!(x, d, g)
-    dx = _shadow(x)
+function _accumulate!(config, x, d, g)
+    dx = _shadow(config, x)
     dx === nothing || (dx .+= d .* g)
     return nothing
 end
@@ -161,10 +168,10 @@ for (f, fg) in (
         return AugmentedReturn(_primal(config, val), nothing, g)
     end
     @eval function EnzymeRules.reverse(
-            ::RevConfigWidth{1}, ::Const{typeof($f)}, dret, g,
+            config::RevConfigWidth{1}, ::Const{typeof($f)}, dret, g,
             y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers}
         )
-        _accumulate!(eta, _adjoint(dret), g)
+        _accumulate!(config, eta, _adjoint(dret), g)
         return (nothing, nothing)
     end
 end
@@ -212,13 +219,13 @@ function EnzymeRules.augmented_primal(
 end
 
 function EnzymeRules.reverse(
-        ::RevConfigWidth{1}, ::Const{typeof(_negbin_log)}, dret, tape,
+        config::RevConfigWidth{1}, ::Const{typeof(_negbin_log)}, dret, tape,
         y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers},
         a::Annotation{<:_Number}
     )
     g, g_a = tape
     d = _adjoint(dret)
-    _accumulate!(eta, d, g)
+    _accumulate!(config, eta, d, g)
     return (nothing, nothing, _scalar(a, d, g_a))
 end
 
@@ -251,14 +258,14 @@ function EnzymeRules.augmented_primal(
 end
 
 function EnzymeRules.reverse(
-        ::RevConfigWidth{1}, ::Const{typeof(_normal_id)}, dret, tape,
+        config::RevConfigWidth{1}, ::Const{typeof(_normal_id)}, dret, tape,
         y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers},
         sd::Annotation{<:_Number}
     )
     g, g_y, g_sd = tape
     d = _adjoint(dret)
-    _accumulate!(eta, d, g)
-    _accumulate!(y, d, g_y)
+    _accumulate!(config, eta, d, g)
+    _accumulate!(config, y, d, g_y)
     return (nothing, nothing, _scalar(sd, d, g_sd))
 end
 
