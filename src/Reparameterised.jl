@@ -245,7 +245,9 @@ function _check_args(::Type{D}, ::Val{names}, vals) where {D, names}
     end
     return nothing
 end
-@noinline function _throw_invalid(::Type{D}, ::Val{names}, vals) where {D, names}
+@noinline function _throw_invalid(
+        ::Type{D}, ::Val{names}, vals
+    ) where {D, names}
     throw(
         DomainError(
             vals,
