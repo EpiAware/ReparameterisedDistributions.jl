@@ -36,6 +36,7 @@ nb = reparameterise(NegativeBinomial; mean = 10.0, overdispersion = 0.5)
 Each moment can be valid on its own when the combination is not.
 A `Beta` needs `sd^2 < mean * (1 - mean)`, so a positive mean and standard deviation can still describe no `Beta` at all.
 `check_args = false` turns off the check at construction, and `logpdf` is then `-Inf` at such a point.
+Use it in a model you fit: a sampler can try such a point, or a mean that has overflowed to `Inf`, and the error would stop the fit.
 
 ```@example getting-started
 bad = reparameterise(Beta; mean = 0.2, sd = 0.5, check_args = false)
