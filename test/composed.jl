@@ -30,6 +30,7 @@
         reparameterise(InverseGaussian; mean = 3.0, var = 4.0),
         reparameterise(Weibull; mean = 8.0, sd = 3.0),
         reparameterise(Weibull; mean = 8.0, var = 9.0),
+        reparameterise(Weibull; mean = 8.0, shape = 3.0),
     )
     const PRIOR = LogNormal(0.0, 0.2)
     # `d` with a prior on each of `names`.
@@ -141,6 +142,32 @@ end
     @test same_group(d, reparameterise(Gamma; mean = 2.0, sd = 1.0))
     @test !same_group(d, reparameterise(Gamma; mean = 2.0, var = 1.0))
     @test !same_group(d, reparameterise(Weibull; mean = 2.0, sd = 1.0))
+end
+
+@testitem "a composed tree is rebuilt from its table" setup = [
+    ComposedChains,
+] begin
+    rebuilt(tree) = compose(composed_to_table(tree))
+    @testset "$d" for d in LAWS
+        names = ComposedDistributions.param_names(d)
+        forms = [
+            d, fitted(d, names), fitted(d, names[1:1]), shared(:both, d),
+            shared(:both, fitted(d, names)),
+        ]
+        # Distributions has no SkewNormal cdf, and so no truncated one.
+        if !(native(d) isa SkewNormal)
+            push!(forms, truncated(d; upper = 50))
+            push!(forms, truncated(fitted(d, names); upper = 50))
+        end
+        for form in forms
+            tree = sequential(:a_b => form, :b_c => Gamma(2.0, 1.0))
+            @test rebuilt(tree) == tree
+        end
+    end
+    # Impossible values raise, as when a law is built.
+    d = reparameterise(Gamma; mean = -8.0, sd = 3.0, check_args = false)
+    tree = sequential(:a_b => d, :b_c => Gamma(2.0, 1.0))
+    @test_throws DomainError rebuilt(tree)
 end
 
 @testitem "Turing: a composed tree is fitted by a mean" tags = [:turing] setup = [

@@ -312,6 +312,13 @@ module ADFixtures
         return sum(x -> logpdf(d, x), obs)
     end
 
+    function _weibull_meanshape_loglik(θ, obs)
+        d = reparameterise(
+            Weibull; mean = θ[1], shape = θ[2], check_args = false
+        )
+        return sum(x -> logpdf(d, x), obs)
+    end
+
     # A family registered elsewhere, which finds its root with `solve_moment`:
     # the Weibull by its mean and coefficient of variation.
     const _CVMean = Val{(:cv, :mean)}
@@ -449,6 +456,10 @@ module ADFixtures
                 [3.0, 2.0], _OBS,
             ),
             ("Weibull(mean, sd)", _weibull_meansd_loglik, [8.0, 3.0], _OBS),
+            (
+                "Weibull(mean, shape)", _weibull_meanshape_loglik,
+                [8.0, 3.0], _OBS,
+            ),
         )
     end
     function _beside_cases()
@@ -607,6 +618,10 @@ module ADFixtures
             (
                 "Weibull(mean, sd) loglik", _weibull_meansd_loglik, [8.0, 3.0],
                 reals,
+            ),
+            (
+                "Weibull(mean, shape) loglik", _weibull_meanshape_loglik,
+                [8.0, 3.0], reals,
             ),
             (
                 "Weibull(cv, mean) loglik, by solve_moment",
@@ -772,6 +787,7 @@ module ADFixtures
             (InverseGaussian, (; mean = 3.0, var = 4.0), real_rows),
             (Weibull, (; mean = 8.0, sd = 3.0), real_rows),
             (Weibull, (; mean = 8.0, var = 9.0), real_rows),
+            (Weibull, (; mean = 8.0, shape = 3.0), real_rows),
         )
         chains = [
             (

@@ -42,6 +42,36 @@ end
     @test std(d) ≈ m / sqrt(shape)
 end
 
+@testitem "Weibull(mean, shape): only the scale is derived" begin
+    using Distributions
+
+    # Shapes where Γ(1 + 1 / shape) is known: 1, sqrt(π) / 2 and 2.
+    for (shape, scale) in ((1.0, 8.0), (2.0, 16 / sqrt(pi)), (0.5, 4.0))
+        d = reparameterise(Weibull; mean = 8.0, shape)
+        @test native(d) ≈ Weibull(shape, scale)
+        @test params(d) == (8.0, shape)
+    end
+    # The same law as by the standard deviation.
+    d = reparameterise(Weibull; mean = 8.0, sd = 3.0)
+    by_shape = reparameterise(Weibull; mean = 8.0, shape = shape(native(d)))
+    @test std(by_shape) ≈ 3.0
+    @test logpdf(by_shape, 5.0) ≈ logpdf(d, 5.0)
+    d = reparameterise(Weibull; mean = 8.0f0, shape = 3.0f0)
+    @test logpdf(d, 5.0f0) isa Float32
+
+    # Γ overflows here, and its log does not.
+    d = reparameterise(Weibull; mean = 1.0e300, shape = 0.0058)
+    @test isfinite(logpdf(d, 1.0))
+    # The scale is 0 at these, or the shape is not finite.
+    for vals in ((1.0, 0.001), (1.0, 1.0e-320), (1.0, Inf), (Inf, 2.0))
+        bad(; kw...) = reparameterise(
+            Weibull; mean = vals[1], shape = vals[2], kw...
+        )
+        @test_throws DomainError bad()
+        @test logpdf(bad(; check_args = false), 5.0) == -Inf
+    end
+end
+
 @testitem "Exponential(rate): the native scale inverted" begin
     using Distributions
 
@@ -495,6 +525,7 @@ end
             reparameterise(Gamma; shape = 3.0, rate = 0.5),
             reparameterise(Beta; mean = 0.3, sd = 0.1),
             reparameterise(InverseGaussian; mean = 3.0, sd = 2.0),
+            reparameterise(Weibull; mean = 8.0, shape = 3.0),
         )
         nd = native(d)
         x = minimum(d) == 0 ? 4 : 4.0
@@ -576,7 +607,7 @@ end
 
     # Guard the guard: if the extraction above silently matched nothing, the
     # loop below would pass vacuously.
-    @test length(registered) == 15
+    @test length(registered) == 16
 
     # A `to_native` registered with no matching `valid_moments` compiles and
     # passes every check above: the 3-arg fallback reports it always valid,

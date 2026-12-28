@@ -85,11 +85,12 @@ end
         ),
         (Weibull, (:mean, :sd), (8.0, 3.0), ((8.0, -3.0), (-8.0, 3.0))),
         (Weibull, (:mean, :var), (8.0, 9.0), ((8.0, -9.0), (-8.0, 9.0))),
+        (Weibull, (:mean, :shape), (8.0, 3.0), ((8.0, -3.0), (-8.0, 3.0))),
     ]
 
     # Guard the guard: one case per registered pair, so a family added
     # without a case here fails this count rather than going unchecked.
-    @test length(cases) == 21
+    @test length(cases) == 22
 
     for (D, names, vals, invalid) in cases
         test_reparameterisation(D, names, vals; invalid = invalid)
