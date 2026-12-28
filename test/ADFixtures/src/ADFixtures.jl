@@ -13,6 +13,7 @@ __precompile__(false)
 module ADFixtures
 
     using ComposedDistributions: param_names, reconstruct, sequential, uncertain
+    using ConvolvedDistributions: convolved
     using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoMooncake,
         AutoMooncakeForward, AutoEnzyme
     using DifferentiationInterface: DifferentiationInterface, Constant
@@ -20,7 +21,7 @@ module ADFixtures
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
     using Distributions: Bernoulli, Beta, BetaBinomial, Exponential, Frechet,
         Gamma, InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
-        SkewNormal, Weibull, ccdf, cdf, censored, logccdf, logcdf,
+        SkewNormal, Uniform, Weibull, ccdf, cdf, censored, logccdf, logcdf,
         logdiffcdf, loglikelihood, logpdf, mean, params, pdf,
         product_distribution, truncated
     import ReparameterisedDistributions as RD
@@ -636,6 +637,40 @@ module ADFixtures
         ]
     end
 
+    # The sum of a law and a uniform window, by its closed form where the values
+    # are valid. `D` and `names` are types, so that Enzyme can infer the law.
+    struct _Windowed{D, names} end
+    function (::_Windowed{D, names})(θ, obs) where {D, names}
+        vals = NamedTuple{names}(ntuple(i -> θ[i], Val(length(names))))
+        d = convolved(
+            reparameterise(D; vals..., check_args = false), Uniform(0.0, 1.0)
+        )
+        return sum(logpdf(d, obs)) + logcdf(d, obs[1]) + logccdf(d, obs[2])
+    end
+    function _windowed_cases()
+        moments = (:mean, :sd)
+        return [
+            (
+                "$D($(join(names, ", "))) in a window", _Windowed{D, names}(),
+                θ, (Constant(obs),),
+            ) for (D, names, θ, obs) in (
+                    (LogNormal, moments, [8.0, 2.0], _OBS),
+                    (Gamma, moments, [8.0, 3.0], _OBS),
+                    (Gamma, (:rate, :shape), [0.5, 3.0], _OBS),
+                    (Weibull, moments, [8.0, 3.0], _OBS),
+                    (Weibull, (:mean, :shape), [8.0, 3.0], _OBS),
+                    (Exponential, (:rate,), [0.5], _OBS),
+                    (Normal, moments, [8.0, 3.0], _OBS),
+                    (InverseGaussian, moments, [3.0, 2.0], _OBS),
+                    (Beta, moments, [0.3, 0.1], _PROPS),
+                    (
+                        NegativeBinomial, (:mean, :overdispersion), [8.0, 0.5],
+                        _OBS,
+                    ),
+                )
+        ]
+    end
+
     # A composed chain, scored at the fitted parameters `θ`.
     _chain_loglik(θ, tree, rows) = logpdf(reconstruct(tree, θ), rows)
     # The chain is a law, a Gamma and the law again. In the first tree one
@@ -673,7 +708,7 @@ module ADFixtures
     end
 
     # The tests run every group. The benchmarks time only the default.
-    const CATEGORIES = (:marginal, :impossible, :composed)
+    const CATEGORIES = (:marginal, :impossible, :composed, :convolved)
 
     @doc raw"""
         scenarios(; with_reference = false, category = :marginal)
@@ -1150,6 +1185,7 @@ module ADFixtures
 
         groups = (;
             marginal = cases, impossible = _beside_cases(), composed = chains,
+            convolved = _windowed_cases(),
         )
         for (name, f, θ, contexts) in groups[category]
             push!(

@@ -39,6 +39,7 @@ pages = [
         "Extensions" => [
             "ChainRulesCore" => "extensions/chain-rules-core.md",
             "ComposedDistributions" => "extensions/composed-distributions.md",
+            "ConvolvedDistributions" => "extensions/convolved-distributions.md",
             "Enzyme" => "extensions/enzyme.md",
             "Mooncake" => "extensions/mooncake.md",
             "ReverseDiff" => "extensions/reverse-diff.md",
