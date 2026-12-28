@@ -208,6 +208,11 @@ ignored. The keywords can be in any order.
   `rand`, raises an error.
 - `alt_params`: the alternative parameters, as keywords.
 
+A mean of 0 with an `sd` or `var` of 0 gives a point mass at 0 for `Gamma`,
+`LogNormal`, `Weibull` and `InverseGaussian`, as for an expected concentration
+of 0. So do values too small for the native parameters. Its `logpdf` is `0` at 0
+and `-Inf` elsewhere. It has no [`native`](@ref) distribution.
+
 !!! note
     `typeof(d)(params(d)...)` raises an error for one of these. Rebuild it
     with `reparameterise`. For the native parameters use `params(native(d))`.

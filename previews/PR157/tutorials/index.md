@@ -43,7 +43,7 @@ nb = reparameterise(NegativeBinomial; mean = 10.0, overdispersion = 0.5)
 
 ## Invalid moments
 
-Each moment can be valid on its own when the combination is not. A `Beta` needs `sd^2 < mean * (1 - mean)`, so a positive mean and standard deviation can still describe no `Beta` at all. `check_args = false` turns off the check at construction, and `logpdf` is then `-Inf` at such a point.
+Each moment can be valid on its own when the combination is not. A `Beta` needs `sd^2 < mean * (1 - mean)`, so a positive mean and standard deviation can still describe no `Beta` at all. `check_args = false` turns off the check at construction, and `logpdf` is then `-Inf` at such a point. Use it in a model you fit: a sampler can try such a point, or a mean that has overflowed to `Inf`, and the error would stop the fit.
 
 ```julia
 bad = reparameterise(Beta; mean = 0.2, sd = 0.5, check_args = false)
@@ -56,6 +56,18 @@ logpdf(bad, 0.3)
 ```
 
 An invalid distribution has no mean, quantile or draw, so asking for one raises an error. Truncating or censoring one also gives `-Inf`.
+
+A mean of 0 with an `sd` or `var` of 0 is the exception for `Gamma`, `LogNormal`, `Weibull` and `InverseGaussian`. It is a point mass at 0, as for an expected concentration of 0, and it can be censored at a detection limit. Its `logpdf` is `0` at 0 and `-Inf` elsewhere, and its mean, quantiles and draws are 0. A mean of 0 with a positive `sd` is still invalid.
+
+```julia
+empty = reparameterise(Gamma; mean = 0.0, sd = 0.0)
+
+logpdf(censored(empty; lower = 0.5), 0.5)
+```
+
+```ansi
+0.0
+```
 
 ## Supported parameterisations
 
