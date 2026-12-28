@@ -412,6 +412,56 @@ module ADFixtures
         return total
     end
 
+    # Every law at good values, and the data it is scored on.
+    function _families()
+        return (
+            ("LogNormal(mean, sd)", _meansd_loglik, [8.0, 2.0], _OBS),
+            ("LogNormal(mean, var)", _meanvar_loglik, [8.0, 4.0], _OBS),
+            ("Gamma(mean, sd)", _gamma_meansd_loglik, [8.0, 3.0], _OBS),
+            ("Gamma(mean, var)", _gamma_meanvar_loglik, [8.0, 9.0], _OBS),
+            ("Gamma(mean, shape)", _gamma_meanshape_loglik, [8.0, 3.0], _OBS),
+            ("Gamma(rate, shape)", _gamma_rateshape_loglik, [0.5, 3.0], _OBS),
+            (
+                "NegativeBinomial(mean, overdispersion)", _nbinom_loglik,
+                [10.0, 0.1], _COUNTS,
+            ),
+            (
+                "NegativeBinomial(dispersion, mean)",
+                _nbinom_dispersion_loglik, [2.0, 10.0], _COUNTS,
+            ),
+            (
+                "NegativeBinomial(mean, sd)", _nbinom_meansd_loglik,
+                [8.0, 5.0], _COUNTS,
+            ),
+            (
+                "NegativeBinomial(mean, var)", _nbinom_meanvar_loglik,
+                [8.0, 25.0], _COUNTS,
+            ),
+            ("Exponential(rate)", _exponential_rate_loglik, [0.5], _OBS),
+            (
+                "SkewNormal(centre, mass_below_centre, scale)",
+                _skewnormal_loglik, [8.0, 0.3, 2.0], _OBS,
+            ),
+            ("Beta(mean, sd)", _beta_meansd_loglik, [0.3, 0.1], _PROPS),
+            ("Normal(mean, sd)", _normal_meansd_loglik, [8.0, 3.0], _OBS),
+            (
+                "InverseGaussian(mean, sd)", _invgauss_meansd_loglik,
+                [3.0, 2.0], _OBS,
+            ),
+            ("Weibull(mean, sd)", _weibull_meansd_loglik, [8.0, 3.0], _OBS),
+        )
+    end
+    function _beside_cases()
+        impossible = (("infinite", Inf), ("zero", 0.0), ("negative", -1.0))
+        return [
+            (
+                "$name loglik beside $kind values", _BesideImpossible(f),
+                [fill(value, length(θ)); θ], (Constant(obs),),
+            ) for (name, f, θ, obs) in _families()
+                for (kind, value) in impossible
+        ]
+    end
+
     # A composed chain, scored at the fitted parameters `θ`.
     _chain_loglik(θ, tree, rows) = logpdf(reconstruct(tree, θ), rows)
     # The chain is a law, a Gamma and the law again. In the first tree one
@@ -690,51 +740,6 @@ module ADFixtures
             ),
         )
 
-        families = (
-            ("LogNormal(mean, sd)", _meansd_loglik, [8.0, 2.0], reals),
-            ("LogNormal(mean, var)", _meanvar_loglik, [8.0, 4.0], reals),
-            ("Gamma(mean, sd)", _gamma_meansd_loglik, [8.0, 3.0], reals),
-            ("Gamma(mean, var)", _gamma_meanvar_loglik, [8.0, 9.0], reals),
-            ("Gamma(mean, shape)", _gamma_meanshape_loglik, [8.0, 3.0], reals),
-            ("Gamma(rate, shape)", _gamma_rateshape_loglik, [0.5, 3.0], reals),
-            (
-                "NegativeBinomial(mean, overdispersion)", _nbinom_loglik,
-                [10.0, 0.1], counts,
-            ),
-            (
-                "NegativeBinomial(dispersion, mean)",
-                _nbinom_dispersion_loglik, [2.0, 10.0], counts,
-            ),
-            (
-                "NegativeBinomial(mean, sd)", _nbinom_meansd_loglik,
-                [8.0, 5.0], counts,
-            ),
-            (
-                "NegativeBinomial(mean, var)", _nbinom_meanvar_loglik,
-                [8.0, 25.0], counts,
-            ),
-            ("Exponential(rate)", _exponential_rate_loglik, [0.5], reals),
-            (
-                "SkewNormal(centre, mass_below_centre, scale)",
-                _skewnormal_loglik, [8.0, 0.3, 2.0], reals,
-            ),
-            ("Beta(mean, sd)", _beta_meansd_loglik, [0.3, 0.1], props),
-            ("Normal(mean, sd)", _normal_meansd_loglik, [8.0, 3.0], reals),
-            (
-                "InverseGaussian(mean, sd)", _invgauss_meansd_loglik,
-                [3.0, 2.0], reals,
-            ),
-            ("Weibull(mean, sd)", _weibull_meansd_loglik, [8.0, 3.0], reals),
-        )
-        impossible = (("infinite", Inf), ("zero", 0.0), ("negative", -1.0))
-        beside = [
-            (
-                "$name loglik beside $kind values", _BesideImpossible(f),
-                [fill(value, length(θ)); θ], contexts,
-            ) for (name, f, θ, contexts) in families
-                for (kind, value) in impossible
-        ]
-
         real_rows = _chain_rows(_OBS)
         count_rows = _chain_rows(Float64.(_COUNTS))
         prop_rows = _chain_rows(_PROPS)
@@ -777,7 +782,9 @@ module ADFixtures
                 for (which, tree, θ) in _chains(reparameterise(D; pars...))
         ]
 
-        groups = (; marginal = cases, impossible = beside, composed = chains)
+        groups = (;
+            marginal = cases, impossible = _beside_cases(), composed = chains,
+        )
         for (name, f, θ, contexts) in groups[category]
             push!(
                 out,
@@ -863,35 +870,63 @@ module ADFixtures
         return Float64(sum(_textbook_negbin.(y, means, θ[3])))
     end
 
+    # The terms of a `_BesideImpossible` score that are finite at `at`. The rest
+    # are `-Inf` and have no slope. Some values are good for one parameter, as a
+    # mean of 0 is for a Normal.
+    function _finite_terms(beside, at, θ, obs)
+        n = length(θ) ÷ 2
+        terms(v) = [
+            [v[(n + 1):end]]
+            [[v[j == i ? j : n + j] for j in 1:n] for i in 1:n]
+        ]
+        kept = [isfinite(beside.f(p, obs)) for p in terms(at)]
+        return sum(p -> beside.f(p, obs), terms(θ)[kept])
+    end
+
     # The finite-difference check differences these in place of the scenario,
-    # which sits at or next to the edge of the valid parameters and is `-Inf`
-    # beyond it.
+    # which sits at, next to or past the edge of the valid parameters and is
+    # `-Inf` beyond it.
     function reference_function_overrides()
         nb = "NegativeBinomial(mean, overdispersion)"
         glm = "GLM NegativeBinomial log loglik"
-        return Dict{String, Function}(
-            "$nb loglik near Poisson" => _textbook_loglik,
-            "$nb loglik at the Poisson" => _textbook_loglik,
-            "$nb loglik at a zero mean" => _textbook_loglik,
-            "$nb tails near Poisson" => _textbook_tails,
-            "$nb tails at the Poisson" => _textbook_tails,
-            "$glm near Poisson" => _textbook_glm,
-            "$glm at the Poisson" => _textbook_glm,
-            "a detection limit at a mean of 0" => _detection_last,
+        beside = Dict{String, Function}(
+            name => (θ, obs) -> _finite_terms(f, at, θ, obs)
+                for (name, f, at, _) in _beside_cases()
+        )
+        return merge!(
+            beside, Dict{String, Function}(
+                "$nb loglik near Poisson" => _textbook_loglik,
+                "$nb loglik at the Poisson" => _textbook_loglik,
+                "$nb loglik at a zero mean" => _textbook_loglik,
+                "$nb tails near Poisson" => _textbook_tails,
+                "$nb tails at the Poisson" => _textbook_tails,
+                "$glm near Poisson" => _textbook_glm,
+                "$glm at the Poisson" => _textbook_glm,
+                "a detection limit at a mean of 0" => _detection_last,
+            )
         )
     end
 
     # Where a compiled tape is replayed. The harness's own points for a Beta are
-    # mostly outside the moments it can have, or on their edge.
+    # mostly outside the moments it can have, or on their edge. A tape recorded
+    # beside impossible values is replayed where every value is good.
     function replay_points()
-        return Dict(
-            "Beta(mean, sd) cdf" => [
-                [0.1, 0.05], [0.2, 0.3], [0.5, 0.2], [0.7, 0.1], [0.9, 0.25],
-            ],
-            # On both sides of the point mass.
-            "a detection limit at a mean of 0" => [
-                [2.0, 0.4], [0.0, 0.3], [0.7, 0.8],
-            ],
+        beside = Dict(
+            name => [[a .* θ; b .* θ] for (a, b) in ((1, 1), (0.9, 1.1))]
+                for (name, _, both, _) in _beside_cases()
+                for θ in (both[(length(both) ÷ 2 + 1):end],)
+        )
+        return merge!(
+            beside, Dict(
+                "Beta(mean, sd) cdf" => [
+                    [0.1, 0.05], [0.2, 0.3], [0.5, 0.2], [0.7, 0.1],
+                    [0.9, 0.25],
+                ],
+                # On both sides of the point mass.
+                "a detection limit at a mean of 0" => [
+                    [2.0, 0.4], [0.0, 0.3], [0.7, 0.8],
+                ],
+            )
         )
     end
 
