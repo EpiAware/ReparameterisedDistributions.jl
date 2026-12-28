@@ -9,32 +9,46 @@
 # every backend the kit knows about; add/trim backends and categories to
 # match the package afterwards (this file is write-once).
 
-@testitem "ForwardDiff gradients (marginal)" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
-    test_working_backend("ForwardDiff")
+@testitem "ForwardDiff gradients" tags = [:ad, :forwarddiff] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("ForwardDiff"; category)
+    end
 end
 
-@testitem "ReverseDiff (tape) gradients (marginal)" tags = [:ad, :reversediff] setup = [ADHelpers] begin
-    test_working_backend("ReverseDiff (tape)")
+@testitem "ReverseDiff (tape) gradients" tags = [:ad, :reversediff] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("ReverseDiff (tape)"; category)
+    end
 end
 
-@testitem "ReverseDiff (compiled) gradients (marginal)" tags = [:ad, :reversediff_compiled] setup = [ADHelpers] begin
-    test_working_backend("ReverseDiff (compiled)")
+@testitem "ReverseDiff (compiled) gradients" tags = [:ad, :reversediff_compiled] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("ReverseDiff (compiled)"; category)
+    end
 end
 
-@testitem "Enzyme forward gradients (marginal)" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers] begin
-    test_working_backend("Enzyme forward")
+@testitem "Enzyme forward gradients" tags = [:ad, :enzyme, :enzyme_forward] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("Enzyme forward"; category)
+    end
 end
 
-@testitem "Enzyme reverse gradients (marginal)" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers] begin
-    test_working_backend("Enzyme reverse")
+@testitem "Enzyme reverse gradients" tags = [:ad, :enzyme, :enzyme_reverse] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("Enzyme reverse"; category)
+    end
 end
 
-@testitem "Mooncake reverse gradients (marginal)" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers] begin
-    test_working_backend("Mooncake reverse")
+@testitem "Mooncake reverse gradients" tags = [:ad, :mooncake, :mooncake_reverse] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("Mooncake reverse"; category)
+    end
 end
 
-@testitem "Mooncake forward gradients (marginal)" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers] begin
-    test_working_backend("Mooncake forward")
+@testitem "Mooncake forward gradients" tags = [:ad, :mooncake, :mooncake_forward] setup = [ADHelpers] begin
+    for category in ADFixtures.CATEGORIES
+        test_working_backend("Mooncake forward"; category)
+    end
 end
 
 # Add latent (or other) scenario groups as the package needs, e.g.:

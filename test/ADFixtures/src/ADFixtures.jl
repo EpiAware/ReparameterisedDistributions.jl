@@ -12,6 +12,7 @@
 __precompile__(false)
 module ADFixtures
 
+    using ComposedDistributions: param_names, reconstruct, sequential, uncertain
     using ADTypes: AutoForwardDiff, AutoReverseDiff, AutoMooncake,
         AutoMooncakeForward, AutoEnzyme
     using DifferentiationInterface: DifferentiationInterface, Constant
@@ -20,7 +21,7 @@ module ADFixtures
     using Distributions: Bernoulli, Beta, Exponential, Frechet, Gamma,
         InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
         SkewNormal, Weibull, ccdf, cdf, censored, logccdf, logcdf,
-        logdiffcdf, loglikelihood, logpdf, mean, pdf, truncated
+        logdiffcdf, loglikelihood, logpdf, mean, params, pdf, truncated
     import ReparameterisedDistributions as RD
     using ReparameterisedDistributions: GLMDistribution, reparameterise
     using SpecialFunctions: gamma
@@ -411,14 +412,50 @@ module ADFixtures
         return total
     end
 
+    # A composed chain, scored at the fitted parameters `θ`.
+    _chain_loglik(θ, tree, rows) = logpdf(reconstruct(tree, θ), rows)
+    # The chain is a law, a Gamma and the law again. In the first tree one
+    # parameter of the law and one of the Gamma are fitted and the second law is
+    # fixed, and in the other everything is fitted.
+    function _chains(d)
+        prior = LogNormal(0.0, 1.0)
+        fitted(d, names) = uncertain(
+            d; NamedTuple{names}(map(_ -> prior, names))...
+        )
+        delay, names = Gamma(2.0, 1.0), param_names(d)
+        one = sequential(
+            :a_b => fitted(d, names[1:1]), :b_c => fitted(delay, (:alpha,)),
+            :c_d => d
+        )
+        all = sequential(
+            :a_b => fitted(d, names), :b_c => fitted(delay, (:alpha, :theta)),
+            :c_d => fitted(d, names)
+        )
+        vals = collect(params(d))
+        return (
+            ("one law", one, [1.02 * vals[1], 2.2]),
+            ("every law", all, [1.02 .* vals; 2.2; 1.1; 0.98 .* vals]),
+        )
+    end
+    function _chain_rows(steps)
+        return [
+            (a = 0.0, b = x, c = x + 2.5, d = x + 2.5 + y)
+                for (x, y) in zip(steps, reverse(steps))
+        ]
+    end
+
     function _frechet_mean(θ, scale)
         return mean(Frechet(θ[1], scale))
     end
 
+    # The tests run every group. The benchmarks time only the default.
+    const CATEGORIES = (:marginal, :impossible, :composed)
+
     @doc raw"""
         scenarios(; with_reference = false, category = :marginal)
 
-    The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
+    The AD gradient scenarios of one of the `CATEGORIES`.
+    Each is a `DIT.Scenario{:gradient, :out}` whose
     `res1` carries a ForwardDiff reference when `with_reference = true`.
     """
     function scenarios(;
@@ -698,7 +735,50 @@ module ADFixtures
                 for (kind, value) in impossible
         ]
 
-        for (name, f, θ, contexts) in (cases..., beside...)
+        real_rows = _chain_rows(_OBS)
+        count_rows = _chain_rows(Float64.(_COUNTS))
+        prop_rows = _chain_rows(_PROPS)
+        laws = (
+            (LogNormal, (; mean = 8.0, sd = 2.0), real_rows),
+            (LogNormal, (; mean = 8.0, var = 4.0), real_rows),
+            (Gamma, (; mean = 8.0, sd = 3.0), real_rows),
+            (Gamma, (; mean = 8.0, var = 9.0), real_rows),
+            (Gamma, (; mean = 8.0, shape = 3.0), real_rows),
+            (Gamma, (; rate = 0.5, shape = 3.0), real_rows),
+            (
+                NegativeBinomial, (; mean = 8.0, overdispersion = 0.5),
+                count_rows,
+            ),
+            (NegativeBinomial, (; mean = 8.0, dispersion = 2.0), count_rows),
+            (NegativeBinomial, (; mean = 8.0, sd = 5.0), count_rows),
+            (NegativeBinomial, (; mean = 8.0, var = 25.0), count_rows),
+            (Exponential, (; mean = 8.0), real_rows),
+            (Exponential, (; rate = 0.5), real_rows),
+            (
+                SkewNormal,
+                (; centre = 8.0, mass_below_centre = 0.3, scale = 2.0),
+                real_rows,
+            ),
+            (Beta, (; mean = 0.3, sd = 0.1), prop_rows),
+            (Beta, (; mean = 0.3, var = 0.01), prop_rows),
+            (Normal, (; mean = 8.0, sd = 3.0), real_rows),
+            (Normal, (; mean = 8.0, var = 9.0), real_rows),
+            (InverseGaussian, (; mean = 3.0, sd = 2.0), real_rows),
+            (InverseGaussian, (; mean = 3.0, var = 4.0), real_rows),
+            (Weibull, (; mean = 8.0, sd = 3.0), real_rows),
+            (Weibull, (; mean = 8.0, var = 9.0), real_rows),
+        )
+        chains = [
+            (
+                "composed chain, $which fitted: " *
+                    "$(nameof(D))($(join(keys(pars), ", ")))",
+                _chain_loglik, θ, (Constant(tree), Constant(rows)),
+            ) for (D, pars, rows) in laws
+                for (which, tree, θ) in _chains(reparameterise(D; pars...))
+        ]
+
+        groups = (; marginal = cases, impossible = beside, composed = chains)
+        for (name, f, θ, contexts) in groups[category]
             push!(
                 out,
                 DIT.Scenario{:gradient, :out}(
