@@ -173,6 +173,29 @@ end
     @test_throws DomainError rebuilt(tree)
 end
 
+# The number of trials is data, so it has no prior.
+@testitem "a BetaBinomial in a composed tree keeps its trials whole" setup = [
+    ComposedChains,
+] begin
+    d = reparameterise(
+        BetaBinomial; correlation = 0.2, probability = 0.3, trials = 10
+    )
+    tree = one_fitted(d)
+    @test compose(composed_to_table(tree)) == tree
+    for (names, x) in (
+            (:correlation,) => [0.1],
+            (:correlation, :probability) => [0.1, 0.4],
+        )
+        chain = sequential(:a_b => fitted(d, names), :b_c => d)
+        @test compose(composed_to_table(chain)) == chain
+        new = @inferred reconstruct(chain, x)
+        @test params(event(new, :a_b)) ===
+            (0.1, length(x) == 1 ? 0.3 : 0.4, 10)
+        @test logpdf(new, (a = 0.0, b = 3.0, c = 7.0)) ≈
+            logpdf(event(new, :a_b), 3) + logpdf(d, 4)
+    end
+end
+
 @testitem "Turing: a composed tree is fitted by a mean" tags = [:turing] setup = [
     ComposedChains,
 ] begin

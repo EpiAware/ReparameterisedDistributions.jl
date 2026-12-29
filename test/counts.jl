@@ -113,6 +113,12 @@ end
         @test (@inferred logpdf(product_distribution(laws), y)) ≈
             sum(logpdf.(laws, y))
     end
+    # A whole number does not widen the others.
+    laws = reparameterise(Gamma; mean = Float32[1, 2], sd = 1)
+    @test eltype(laws) == typeof(laws[1])
+    @test params(laws[1]) === (1.0f0, 1.0f0)
+    @test params(reparameterise(Gamma; mean = 1.0f0, sd = 1)) ===
+        (1.0f0, 1.0f0)
     # A spread for each count.
     laws = reparameterise(
         NegativeBinomial; mean = [3.0, 4.0], overdispersion = [0.5, 0.1]

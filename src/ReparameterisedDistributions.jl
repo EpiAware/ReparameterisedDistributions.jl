@@ -52,9 +52,10 @@ import Distributions: params, insupport, pdf, logpdf, cdf, logcdf, ccdf,
     skewness, kurtosis, entropy, mgf, cf, loglikelihood, logdiffcdf, truncated
 # Types and constructors we use without extending.
 using Distributions: Distributions, Distribution, Bernoulli, Beta,
-    ContinuousUnivariateDistribution, Exponential, Gamma, InverseGaussian,
-    LogNormal, Multivariate, NegativeBinomial, Normal, Poisson, SkewNormal,
-    Truncated, Univariate, VariateForm, ValueSupport, Weibull
+    BetaBinomial, Binomial, ContinuousUnivariateDistribution, Exponential,
+    Gamma, InverseGaussian, LogNormal, Multivariate, NegativeBinomial, Normal,
+    Poisson, SkewNormal, Truncated, Univariate, VariateForm, ValueSupport,
+    Weibull
 # The multivariate interface `GLMDistribution` implements, as Distributions.jl
 # documents for a new multivariate distribution.
 import Distributions: _logpdf, _rand!
@@ -90,6 +91,8 @@ include("negbin.jl")
 include("glm.jl")
 # Many counts with a mean each and one overdispersion.
 include("counts.jl")
+# Successes out of a number of trials, more spread than a Binomial.
+include("betabinom.jl")
 # The interface test suite's stub; its implementation is a package extension
 # on Test, so a test suite reaches it with `using Test`.
 include("testing.jl")

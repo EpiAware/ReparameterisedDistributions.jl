@@ -13,7 +13,7 @@
 # (Weibull) conversion.
 module ReparameterisedDistributionsMooncakeExt
 
-using ReparameterisedDistributions: _check_args, _check_laws,
+using ReparameterisedDistributions: _betabinom, _check_args, _check_laws,
     _solve_moment_equation, _valid, _poisson_log, _negbin_log, _negbin_mean,
     _negbin_loglik, _normal_id, _bernoulli_logit
 using Mooncake: Mooncake
@@ -54,6 +54,12 @@ Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_negbin_loglik), AbstractArray{<:Real}, Float64, Float64,
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_betabinom), Any, Any, Vector{Float64}, Float64,
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_betabinom), Any, Any, Float64, Float64,
 }
 Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_normal_id), Vector{Float64}, Vector{Float64}, Float64,

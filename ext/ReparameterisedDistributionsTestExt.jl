@@ -56,11 +56,15 @@ function test_reparameterisation(
         @test v === true
 
         # One `(lo, hi)` per name, a non-empty interval, holding the valid
-        # point given.
+        # point given, or `nothing` for a parameter that is data.
         ps = parameter_support(D, Val(names))
         @test length(ps) == length(names)
-        @test all(((lo, hi),) -> lo < hi, ps)
-        @test all((((lo, hi), x),) -> lo <= x <= hi, zip(ps, pvals))
+        for (support, x) in zip(ps, pvals)
+            support === nothing && continue
+            lo, hi = support
+            @test lo < hi
+            @test lo <= x <= hi
+        end
 
         # The conversion is inferred to a concrete distribution of the
         # family, and never admits `nothing`. This invariant matters:

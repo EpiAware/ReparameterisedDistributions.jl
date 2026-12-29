@@ -26,7 +26,7 @@ _entry(x::AbstractArray, i) = x[i]
 function Base.getindex(
         laws::ReparameterisedArray{L, N, D, names}, i::Int
     ) where {L, N, D, names}
-    vals = promote(map(x -> float(_entry(x, i)), laws.vals)...)
+    vals = _floats(map(x -> _entry(x, i), laws.vals))
     return _reparameterised(D, names, vals)
 end
 function Base.getindex(
@@ -49,8 +49,8 @@ _sizes() = ()
     sizes = _sizes(vals...)
     all(==(first(sizes)), sizes) || _throw_sizes(D, names, sizes)
     T = float(promote_type(map(eltype, vals)...))
-    F, S = Distributions.variate_form(D), Distributions.value_support(D)
-    L = Reparameterised{D, names, length(names), T, F, S}
+    kept = typeof(_stored(D, Val(names), ntuple(_ -> one(T), length(names))))
+    L = _wrapper_type(D, Val(names), T, kept)
     N, V = length(first(sizes)), typeof(vals)
     return ReparameterisedArray{L, N, D, names, V}(vals, first(sizes))
 end
@@ -80,7 +80,7 @@ end
         ::Type{D}, names::Val, n, vals::Vararg{Any, N}
     ) where {D, N}
     for i in 1:n
-        at = promote(map(x -> float(primal(_entry(x, i))), vals)...)
+        at = _floats(map(x -> primal(_entry(x, i)), vals))
         _check_args(D, names, at)
     end
     return nothing

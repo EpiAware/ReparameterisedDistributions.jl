@@ -4,7 +4,7 @@ module ReparameterisedDistributionsComposedDistributionsExt
 
 import ComposedDistributions: from_table, leaf_signature, node_kind,
     param_names, param_supports, rebuild_leaf
-using ReparameterisedDistributions: Reparameterised, _reparameterised,
+using ReparameterisedDistributions: Reparameterised, _floats, _reparameterised,
     parameter_support, reparameterise
 
 param_names(::Reparameterised{D, names}) where {D, names} = names
@@ -15,7 +15,7 @@ param_supports(d::Reparameterised) = parameter_support(d)
 function rebuild_leaf(
         ::Reparameterised{D, names}, vals::Tuple
     ) where {D, names}
-    return _reparameterised(D, names, promote(map(float, vals)...))
+    return _reparameterised(D, names, _floats(vals))
 end
 
 # Two laws can share parameters when they have the same family and names.

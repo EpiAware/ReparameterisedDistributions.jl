@@ -152,6 +152,21 @@ end
                 θ, ADFixtures._MANY_X, ADFixtures._LARGE_COUNTS
             ), [3.0, 0.3, 2.5],
         ),
+        "BetaBinomial" => (
+            θ -> ADFixtures._betabinom_loglik(θ, ADFixtures._FEW), [0.1, 0.3],
+        ),
+        "many records" => (
+            θ -> ADFixtures._records(
+                θ, ADFixtures._MANY_X, ADFixtures._TRIALS,
+                ADFixtures._SUCCESSES
+            ), [-0.4, 0.7, 0.2],
+        ),
+        "many records near a Binomial" => (
+            θ -> ADFixtures._records(
+                θ, ADFixtures._MANY_X, ADFixtures._TRIALS,
+                ADFixtures._SUCCESSES
+            ), [-0.4, 0.7, 5.0e-5],
+        ),
         "many Poisson counts" => (
             θ -> ADFixtures._poisson_counts(
                 θ, ADFixtures._MANY_X, ADFixtures._MANY_COUNTS
@@ -713,6 +728,54 @@ end
                 @test ReverseDiff.DiffResults.value(out) ≈ target(p)
                 @test ReverseDiff.DiffResults.gradient(out) ≈
                     ForwardDiff.gradient(target, p)
+            end
+        end
+    end
+end
+
+# The formula changes where the correlation passes 1e-4, and the smaller tail
+# where the mean passes the count.
+@testitem "BetaBinomial on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    one = (
+        [0.3, 0.2], [9.0e-5, 0.7], [1.1e-4, 0.2], [0.9, 0.5], [-0.1, 0.4],
+        [1.0, 0.4], [0.2, 1.3],
+    )
+    many = map(p -> [log(abs(p[2] / (1 - p[2]))), 0.3, p[1]], one)
+    many = (many..., [800.0, 0.3, 0.2])
+    records(trials, y) = θ -> ADFixtures._records(
+        θ, ADFixtures._MANY_X, trials, y
+    )
+    @testset "$name" for (name, f, points) in (
+            ("density", θ -> ADFixtures._betabinom_loglik(θ, [1, 8]), one),
+            ("tails", θ -> ADFixtures._betabinom_tails(θ, [1, 8]), one),
+            ("cut", θ -> ADFixtures._betabinom_cut(θ, [1, 8]), one),
+            (
+                "one probability", θ -> ADFixtures._records_one_chance(
+                    θ, ADFixtures._TRIALS, ADFixtures._SUCCESSES
+                ), one,
+            ),
+            (
+                "records",
+                records(ADFixtures._TRIALS, ADFixtures._SUCCESSES), many,
+            ),
+            (
+                "many trials", records(
+                    ADFixtures._LARGE_TRIALS, ADFixtures._LARGE_SUCCESSES
+                ), many,
+            ),
+        )
+        for start in points
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, start))
+            for p in points
+                out = ReverseDiff.DiffResults.GradientResult(p)
+                ReverseDiff.gradient!(out, tape, p)
+                @test ReverseDiff.DiffResults.value(out) ≈ f(p)
+                @test ReverseDiff.DiffResults.gradient(out) ≈
+                    ForwardDiff.gradient(f, p)
             end
         end
     end
