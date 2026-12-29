@@ -49,7 +49,7 @@ end
 # all as one type again, as the methods for any family take them.
 _stored(::Type, ::Val, vals) = vals
 _vals(d::Reparameterised) = _one_type(d.vals)
-_one_type(vals::NTuple{N, T}) where {N, T <: Real} = vals
+_one_type(vals::Tuple{T, Vararg{T}}) where {T <: Real} = vals
 _one_type(vals) = promote(vals...)
 # One type of float. Promoted first, as a whole number does not widen a Float32.
 _floats(vals) = map(float, promote(vals...))
