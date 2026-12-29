@@ -197,8 +197,8 @@ _rate(::typeof(log), y, x, l) = _y_eta(y, x - l)
 _is_extreme(::typeof(identity), x) = primal(x) > 1.0e15
 _is_extreme(::typeof(log), x) = primal(x) > 34
 
-# Poisson counts by their means: y * log(mean) - mean - log(y!).
-function _poisson_mean(y, means)
+# Poisson counts with a mean each (see `_poisson_mean` in negbin.jl).
+function _poisson_mean(y, means::AbstractVector)
     total = zero(_neg_inf(y, means))
     _valid_counts(identity, y, means) || return _neg_inf(y, means)
     for i in eachindex(y, means)
@@ -208,7 +208,7 @@ function _poisson_mean(y, means)
     end
     return isfinite(primal(total)) ? total : _neg_inf(y, means)
 end
-function _poisson_mean_grad(y, means)
+function _poisson_mean_grad(y, means::AbstractVector)
     total = _poisson_mean(y, means)
     g = zeros(typeof(total), length(means))
     isfinite(total) || return total, g

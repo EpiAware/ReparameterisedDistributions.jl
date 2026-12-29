@@ -46,6 +46,12 @@ Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_poisson_mean), AbstractVector{<:Real}, Vector{Float64},
 }
 Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_poisson_mean), Real, Float64,
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_poisson_mean), AbstractArray{<:Real}, Float64,
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_bernoulli_logit), AbstractVector{<:Real}, Vector{Float64},
 }
 Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{

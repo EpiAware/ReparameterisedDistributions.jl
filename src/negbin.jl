@@ -427,12 +427,32 @@ end
 
 pdf(d::_NegBinWrapper, y::Real) = exp(logpdf(d, y))
 
-# A Poisson by its mean is the law with no overdispersion.
+# A Poisson by its mean, for one count or several, as
+# y * log(mean) - mean - log(y!).
+function _poisson_mean(y, mean::Real)
+    T = _negbin_type(mean, one(mean), eltype(y))
+    (_nonnegative(mean) && all(_is_count, y)) || return convert(T, -Inf)
+    n = sum(y; init = 0)
+    iszero(n) && return convert(T, -length(y) * mean)
+    primal(mean) > 0 || return convert(T, -Inf)
+    total = convert(T, n * _log_mean_of(mean) - length(y) * mean)
+    for yi in y
+        total -= oftype(total, _log_factorial(yi))
+    end
+    return total
+end
+function _poisson_mean_grad(y, mean::Real)
+    val = _poisson_mean(y, mean)
+    isfinite(val) || return val, zero(val)
+    n = sum(y; init = 0)
+    from_counts = iszero(n) ? zero(mean) : n * _inverse_mean(mean)
+    return val, oftype(val, from_counts - length(y))
+end
 const _PoissonByMean = Reparameterised{Poisson, (:mean,)}
 for (f, Y) in ((:logpdf, :Real), (:loglikelihood, :(AbstractArray{<:Real})))
     @eval function $f(d::_PoissonByMean, y::$Y)
         return _one_step(d.vals) do (mean,)
-            return _negbin_loglik(y, mean, zero(mean))
+            return _poisson_mean(y, mean)
         end
     end
 end

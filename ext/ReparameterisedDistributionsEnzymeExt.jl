@@ -163,7 +163,7 @@ _adjoint(dret::Active) = dret.val
 _adjoint(::Type{<:Const}) = false
 
 for (f, fg) in (
-        (_poisson_log, _poisson_log_grad), (_poisson_mean, _poisson_mean_grad),
+        (_poisson_log, _poisson_log_grad),
         (_bernoulli_logit, _bernoulli_logit_grad),
     )
     @eval function EnzymeRules.augmented_primal(
@@ -180,6 +180,24 @@ for (f, fg) in (
         _accumulate!(config, eta, _adjoint(dret), g)
         return (nothing, nothing)
     end
+end
+
+# Poisson counts, with a mean for each or one for all.
+const _OneOrMore = Union{_Number, _Numbers}
+function EnzymeRules.augmented_primal(
+        config::RevConfigWidth{1}, ::Const{typeof(_poisson_mean)}, ::Type,
+        y::Annotation{<:_OneOrMore}, mean::Annotation{<:_OneOrMore}
+    )
+    val, g = _poisson_mean_grad(y.val, mean.val)
+    return AugmentedReturn(_primal(config, val), nothing, g)
+end
+function EnzymeRules.reverse(
+        config::RevConfigWidth{1}, ::Const{typeof(_poisson_mean)}, dret, g,
+        y::Annotation{<:_OneOrMore}, mean::Annotation{<:_OneOrMore}
+    )
+    d = _adjoint(dret)
+    mean isa Annotation{<:_Numbers} && _accumulate!(config, mean, d, g)
+    return (_scalar(y, d, false), _scalar(mean, d, g))
 end
 
 # Two conversions that divide. Without a rule they are compiled into their
@@ -217,7 +235,6 @@ end
 
 # Many counts, by their log means or their means, with one overdispersion or one
 # each (src/counts.jl).
-const _OneOrMore = Union{_Number, _Numbers}
 for (f, fg) in (
         (_negbin_log, _negbin_log_grad), (_negbin_mean, _negbin_mean_grad),
     )
