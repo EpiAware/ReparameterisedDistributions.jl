@@ -203,7 +203,8 @@ function _poisson_mean(y, means)
     _valid_counts(identity, y, means) || return _neg_inf(y, means)
     for i in eachindex(y, means)
         m = means[i]
-        total += _rate(identity, y[i], m, zero(m)) - m - loggamma(y[i] + 1)
+        total += _rate(identity, y[i], m, zero(m)) - m -
+            oftype(total, _log_factorial(y[i]))
     end
     return isfinite(primal(total)) ? total : _neg_inf(y, means)
 end
@@ -320,7 +321,7 @@ function _negbin_sum(link::L, y, x, par) where {L}
             end
             l = log1p(a * _mean_of(link, x[i]))
             log_p = loggamma(y[i] + r) - start_gamma -
-                loggamma(float(y[i]) + 1) - r * l +
+                _log_factorial(y[i]) - r * l +
                 _rate(link, y[i], x[i], l - log_a)
             total += convert(T, log_p)
         end
@@ -372,7 +373,7 @@ function _negbin_sum_grad(link::L, y, x, par) where {L}
             u = a * m
             s, l = inv(1 + u), log1p(u)
             log_p = loggamma(y[i] + r) - start_gamma -
-                loggamma(float(y[i]) + 1) - r * l +
+                _log_factorial(y[i]) - r * l +
                 _rate(link, y[i], x[i], l - log_a)
             total += convert(T, log_p)
             g[k] = _slope(link, y[i], m, s)
@@ -416,7 +417,7 @@ function _usual_slopes(link::L, y, m, a) where {L}
     s, k = inv(1 + a * m), oftype(a, y)
     log_gamma, digamma_z = _gamma_pair(k + r)
     by_a = r * ((k - m) * s - zeros - r * (digamma_z - digamma(r)))
-    return log_gamma - start - loggamma(k + 1) + zeros + k * each,
+    return log_gamma - start - oftype(a, _log_factorial(y)) + zeros + k * each,
         _slope(link, y, m, s), by_a
 end
 # loggamma(z) and digamma(z), by Stirling's formula from 10 up.

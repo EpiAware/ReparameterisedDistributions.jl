@@ -70,6 +70,12 @@ end
 const _SMALL_COUNT_TERMS = ntuple(
     i -> i == 1 ? 0.0 : (i - 1) * log(i - 1) - (i - 1) - loggamma(i), 10
 )
+# log(y!), which is looked up for a count below 256.
+const _LOG_FACTORIALS = [loggamma(i) for i in 1.0:256.0]
+function _log_factorial(y)
+    y < 256 && return @inbounds _LOG_FACTORIALS[Int(y) + 1]
+    return loggamma(float(y) + 1)
+end
 function _count_term(y)
     y < 10 && return @inbounds _SMALL_COUNT_TERMS[Int(y) + 1]
     return -log(2pi * y) / 2 - _stirling_error(inv(float(y)))
@@ -329,7 +335,7 @@ end
 
 function _negbin_logpdf_gamma(y, (; r, start, zeros, each))
     iszero(y) && return zeros
-    return loggamma(y + r) - start - loggamma(float(y) + 1) +
+    return loggamma(y + r) - start - _log_factorial(y) +
         zeros + y * each
 end
 

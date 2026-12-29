@@ -360,7 +360,8 @@ function _poisson_log(y, eta)
     _valid_poisson(y, eta) || return _neg_inf(y, eta)
     acc = zero(_neg_inf(y, eta))
     for i in eachindex(y, eta)
-        acc += _y_eta(y[i], eta[i]) - exp(eta[i]) - loggamma(y[i] + 1)
+        acc += _y_eta(y[i], eta[i]) - exp(eta[i]) -
+            oftype(acc, _log_factorial(y[i]))
     end
     # Not finite for a count above 0 at a mean of 0.
     return isfinite(primal(acc)) ? acc : _neg_inf(y, eta)
@@ -373,7 +374,7 @@ function _poisson_log_grad(y, eta)
     _valid_poisson(y, eta) || return _neg_inf(y, eta), g
     for (k, i) in enumerate(eachindex(y, eta))
         mu = exp(eta[i])
-        acc += _y_eta(y[i], eta[i]) - mu - loggamma(y[i] + 1)
+        acc += _y_eta(y[i], eta[i]) - mu - oftype(acc, _log_factorial(y[i]))
         g[k] = y[i] - mu
     end
     isfinite(acc) || return _neg_inf(y, eta), zero(g)
