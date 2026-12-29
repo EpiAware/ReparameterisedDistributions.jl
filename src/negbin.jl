@@ -93,13 +93,14 @@ end
 _largest_slope(x) = floatmax(typeof(primal(x))) / 100_000_000
 _inverse_mean(mean) = min(inv(mean), oftype(mean, _largest_slope(mean)))
 _is_tiny(mean) = primal(mean) * _largest_slope(mean) < 1
-# log(mean) with that slope. `_constant` has no derivative on any backend.
-_constant(x) = primal(x)
-function _log_mean_of(mean)
-    _is_tiny(mean) || return log(mean)
+# log(mean) with that slope. The rare case is apart, so that the other inlines.
+# `_constant` has no derivative on any backend.
+@inline _log_mean_of(mean) = _is_tiny(mean) ? _log_tiny(mean) : log(mean)
+@noinline function _log_tiny(mean)
     at = _constant(mean)
     return log(at) + (mean - at) * _inverse_mean(at)
 end
+_constant(x) = primal(x)
 
 # The log-density of the count `y` given the mean, the overdispersion `a` and
 # `_stirling_error(a)`.
