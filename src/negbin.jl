@@ -91,8 +91,11 @@ end
 # The slope 1 / mean of log(mean), no larger than leaves it finite when it is
 # multiplied by a count. The mean is below 1e-300 where that matters.
 _largest_slope(x) = floatmax(typeof(primal(x))) / 100_000_000
-_inverse_mean(mean) = min(inv(mean), oftype(mean, _largest_slope(mean)))
-_is_tiny(mean) = primal(mean) * _largest_slope(mean) < 1
+_smallest_mean(x) = inv(_largest_slope(x))
+_is_tiny(mean) = primal(mean) < _smallest_mean(mean)
+function _inverse_mean(mean)
+    return _is_tiny(mean) ? oftype(mean, _largest_slope(mean)) : inv(mean)
+end
 # log(mean) with that slope. The rare case is apart, so that the other inlines.
 # `_constant` has no derivative on any backend.
 @inline _log_mean_of(mean) = _is_tiny(mean) ? _log_tiny(mean) : log(mean)
@@ -111,7 +114,7 @@ function _negbin_logpdf(y, mean, a, start)
     primal(mean) > 0 || return oftype(m, -Inf)
     if _is_tiny(mean)
         # So close to 0 the log-density is linear in log(mean).
-        low = inv(_largest_slope(mean))
+        low = _smallest_mean(mean)
         return _negbin_logpdf(y, oftype(mean, low), a, start) +
             y * (_log_mean_of(mean) - log(low))
     end

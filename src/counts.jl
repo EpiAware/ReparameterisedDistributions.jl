@@ -372,13 +372,14 @@ function _negbin_sum_grad(link::L, y, x, par) where {L}
             m = _mean_of(link, x[i])
             u = a * m
             s, l = inv(1 + u), log1p(u)
-            log_p = loggamma(y[i] + r) - start_gamma -
+            log_gamma, digamma_z = _gamma_pair(y[i] + r)
+            log_p = log_gamma - start_gamma -
                 _log_factorial(y[i]) - r * l +
                 _rate(link, y[i], x[i], l - log_a)
             total += convert(T, log_p)
             g[k] = _slope(link, y[i], m, s)
             g_a += r * (y[i] - m) * s -
-                r^2 * (digamma(y[i] + r) - digamma_r - l)
+                r^2 * (digamma_z - digamma_r - l)
         end
     else
         for (k, i) in enumerate(eachindex(y, x))
