@@ -164,7 +164,9 @@ alongside its [`to_native`](@ref) registration.
 - `Val(names)`: the alternative parameter names, in canonical (sorted) order.
 
 # Returns
-A tuple of `(lo, hi)` pairs of `Float64`, one per name, in `names` order.
+A tuple of `(lo, hi)` pairs of `Float64`, one per name, in `names` order. A
+parameter that is data has `nothing` in its place, as the `trials` of a
+`BetaBinomial` do. A fit should leave it as it is.
 
 # Examples
 ```jldoctest
@@ -213,6 +215,10 @@ array of distributions, one for each element, that share the parameters given as
 one number. `product_distribution` of it is the distribution of the whole array
 of observations. For counts with one overdispersion it scores them together,
 which is faster than one at a time.
+
+A `BetaBinomial` takes `probability`, `correlation` and `trials`. In its native
+parameters the correlation is `1 / (alpha + beta + 1)`. The trials are data: a
+whole number, or an array of them, that a fit leaves as it is.
 
 A mean of 0 with an `sd` or `var` of 0 gives a point mass at 0 for `Gamma`,
 `LogNormal`, `Weibull` and `InverseGaussian`, as for an expected concentration

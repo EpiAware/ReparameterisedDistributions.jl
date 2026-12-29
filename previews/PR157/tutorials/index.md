@@ -71,36 +71,39 @@ logpdf(censored(empty; lower = 0.5), 0.5)
 
 ## Supported parameterisations
 
-|             Family |                                       Parameters |                                                                            Conversion |
-| ------------------:| ------------------------------------------------:| -------------------------------------------------------------------------------------:|
-|        `LogNormal` |                                     `mean`, `sd` |                                 the moments of the distribution, not of its logarithm |
-|        `LogNormal` |                                    `mean`, `var` |                                                          as above, given the variance |
-|            `Gamma` |                                     `mean`, `sd` |                                           `scale = var / mean`, `shape = mean² / var` |
-|            `Gamma` |                                    `mean`, `var` |                                                          as above, given the variance |
-|            `Gamma` |                                  `mean`, `shape` |                                           `scale = mean / shape`; the shape is native |
-|            `Gamma` |                                  `shape`, `rate` |                                               `scale = 1 / rate`; the shape is native |
-| `NegativeBinomial` |                         `mean`, `overdispersion` |                                                 `var = mean + overdispersion · mean²` |
-| `NegativeBinomial` |                             `mean`, `dispersion` |                          `var = mean + mean² / dispersion`, the reciprocal convention |
-| `NegativeBinomial` |                                     `mean`, `sd` |       `overdispersion = (var − mean) / mean²`; the variance must be at least the mean |
-| `NegativeBinomial` |                                    `mean`, `var` |                                                          as above, given the variance |
-| `NegativeBinomial` | `log_mean`, and `overdispersion` or `dispersion` |                                                   as above, given the log of the mean |
-|          `Poisson` |                                       `log_mean` |                                                    the native mean is `exp(log_mean)` |
-|           `Normal` |                                     `mean`, `sd` |                                                                       both are native |
-|           `Normal` |                                    `mean`, `var` |                                                          as above, given the variance |
-|      `Exponential` |                                           `mean` |                                                          the mean is the native scale |
-|      `Exponential` |                                           `rate` |                                                                    `scale = 1 / rate` |
-|       `SkewNormal` |           `centre`, `scale`, `mass_below_centre` |                                          `alpha = tan(π · (1/2 − mass_below_centre))` |
-|             `Beta` |                                     `mean`, `sd` |                 `nu = mean·(1−mean)/var − 1`; `alpha = mean·nu`, `beta = (1−mean)·nu` |
-|             `Beta` |                                    `mean`, `var` |                                                          as above, given the variance |
-|  `InverseGaussian` |                                     `mean`, `sd` |                                            `lambda = mean³ / var`; the mean is native |
-|  `InverseGaussian` |                                    `mean`, `var` |                                                          as above, given the variance |
-|          `Weibull` |                                     `mean`, `sd` | numeric: the CV pins the shape by one equation; the scale then follows in closed form |
-|          `Weibull` |                                    `mean`, `var` |                                                          as above, given the variance |
-|          `Weibull` |                                  `mean`, `shape` |                                  `scale = mean / Γ(1 + 1/shape)`; the shape is native |
+|             Family |                                       Parameters |                                                                                  Conversion |
+| ------------------:| ------------------------------------------------:| -------------------------------------------------------------------------------------------:|
+|        `LogNormal` |                                     `mean`, `sd` |                                       the moments of the distribution, not of its logarithm |
+|        `LogNormal` |                                    `mean`, `var` |                                                                as above, given the variance |
+|            `Gamma` |                                     `mean`, `sd` |                                                 `scale = var / mean`, `shape = mean² / var` |
+|            `Gamma` |                                    `mean`, `var` |                                                                as above, given the variance |
+|            `Gamma` |                                  `mean`, `shape` |                                                 `scale = mean / shape`; the shape is native |
+|            `Gamma` |                                  `shape`, `rate` |                                                     `scale = 1 / rate`; the shape is native |
+| `NegativeBinomial` |                         `mean`, `overdispersion` |                                                       `var = mean + overdispersion · mean²` |
+| `NegativeBinomial` |                             `mean`, `dispersion` |                                `var = mean + mean² / dispersion`, the reciprocal convention |
+| `NegativeBinomial` |                                     `mean`, `sd` |             `overdispersion = (var − mean) / mean²`; the variance must be at least the mean |
+| `NegativeBinomial` |                                    `mean`, `var` |                                                                as above, given the variance |
+| `NegativeBinomial` | `log_mean`, and `overdispersion` or `dispersion` |                                                         as above, given the log of the mean |
+|          `Poisson` |                                       `log_mean` |                                                          the native mean is `exp(log_mean)` |
+|     `BetaBinomial` |           `probability`, `correlation`, `trials` | `alpha = s·probability`, `beta = s·(1−probability)`, with `s = (1−correlation)/correlation` |
+|           `Normal` |                                     `mean`, `sd` |                                                                             both are native |
+|           `Normal` |                                    `mean`, `var` |                                                                as above, given the variance |
+|      `Exponential` |                                           `mean` |                                                                the mean is the native scale |
+|      `Exponential` |                                           `rate` |                                                                          `scale = 1 / rate` |
+|       `SkewNormal` |           `centre`, `scale`, `mass_below_centre` |                                                `alpha = tan(π · (1/2 − mass_below_centre))` |
+|             `Beta` |                                     `mean`, `sd` |                       `nu = mean·(1−mean)/var − 1`; `alpha = mean·nu`, `beta = (1−mean)·nu` |
+|             `Beta` |                                    `mean`, `var` |                                                                as above, given the variance |
+|  `InverseGaussian` |                                     `mean`, `sd` |                                                  `lambda = mean³ / var`; the mean is native |
+|  `InverseGaussian` |                                    `mean`, `var` |                                                                as above, given the variance |
+|          `Weibull` |                                     `mean`, `sd` |       numeric: the CV pins the shape by one equation; the scale then follows in closed form |
+|          `Weibull` |                                    `mean`, `var` |                                                                as above, given the variance |
+|          `Weibull` |                                  `mean`, `shape` |                                        `scale = mean / Γ(1 + 1/shape)`; the shape is native |
 
 `Weibull(mean, sd)` has no exact closed form. Its gradient stays exact under automatic differentiation.
 
 `NegativeBinomial` computes its density, distribution function, moments and draws from the mean and overdispersion directly. They stay accurate as the overdispersion falls to zero, where the distribution is the Poisson. `native` raises an error close to a Poisson, because the native parameters cannot hold the distribution there.
+
+`BetaBinomial` is a number of successes out of `trials`, with the same `probability` in each trial. The trials of one record are correlated, so the counts vary more than a `Binomial`: the variance is `1 + (trials − 1)·correlation` times as large. A correlation of 0 is the `Binomial`. `trials` is data: it stays a whole number, and a fit should leave it as it is.
 
 `SkewNormal` cannot be truncated or censored and has no quantile, because Distributions has no distribution function for it.
 
@@ -149,6 +152,21 @@ logpdf(product_distribution(laws), counts)
 ```
 
 The overdispersion here is one number, so all the counts share it and are scored together. Its gradient is then much faster than with one distribution for each count. This holds for `overdispersion` or `dispersion`, with `mean` or `log_mean`, and for a `Poisson` with `log_mean`. Use `log_mean` if the model has the log of the mean, as it is faster still. A parameter that is an array too, or an `sd` or `var`, gives the same answer as one distribution for each count, at its speed.
+
+A `BetaBinomial` works the same way for successes out of trials. Give the probabilities and the trials as arrays, with one `correlation`. A record with no trials adds nothing.
+
+```julia
+positives = reparameterise(
+    BetaBinomial; probability = [0.1, 0.2, 0.4], correlation = 0.05,
+    trials = [120, 0, 85]
+)
+
+logpdf(product_distribution(positives), [9, 0, 41])
+```
+
+```ansi
+-6.518202997444462
+```
 
 To leave out missing counts, pick the ones that were seen:
 

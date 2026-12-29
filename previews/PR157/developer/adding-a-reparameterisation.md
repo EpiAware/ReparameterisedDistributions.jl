@@ -60,7 +60,7 @@ end
 ```
 
 ```ansi
-valid_moments (generic function with 22 methods)
+valid_moments (generic function with 23 methods)
 ```
 
 Then the conversion, which assumes the predicate has passed:
@@ -73,7 +73,7 @@ end
 ```
 
 ```ansi
-to_native (generic function with 22 methods)
+to_native (generic function with 23 methods)
 ```
 
 `oftype(sd, 2)` rather than a bare `2` keeps a `Float32`, or a dual number under automatic differentiation, from being widened by the division.
@@ -137,7 +137,7 @@ test_reparameterisation(Laplace, (:mean, :sd), (3.0, 2.0);
 
 ```ansi
 [0m[1mTest Summary:                                   | [22m[32m[1mPass  [22m[39m[36m[1mTotal  [22m[39m[0m[1mTime[22m
-reparameterise(Distributions.Laplace; mean, sd) | [32m  32  [39m[36m   32  [39m[0m0.1s
+reparameterise(Distributions.Laplace; mean, sd) | [32m  34  [39m[36m   34  [39m[0m0.1s
 ```
 
 It checks that:
