@@ -50,7 +50,7 @@ function valid_moments(::Type{BetaBinomial}, ::_BetaBinomialNames, vals)
     return 0 <= c < 1 && 0 <= p <= 1 && _is_count(trials)
 end
 function parameter_support(::Type{BetaBinomial}, ::_BetaBinomialNames)
-    return (0.0, 1.0), (0.0, 1.0), (0.0, Inf)
+    return (0.0, 1.0), (0.0, 1.0), nothing
 end
 _requirement(::Type{BetaBinomial}, ::_BetaBinomialNames) =
     ": the correlation must be in [0, 1), the probability in [0, 1] and " *

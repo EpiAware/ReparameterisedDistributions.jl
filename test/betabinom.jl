@@ -23,6 +23,11 @@ end
     @test params(d) === (0.1, 0.3, 10)
     @test params(law(0.1f0, 0.3f0, 10)) === (0.1f0, 0.3f0, 10)
     @test native(d) ≈ BetaBinomial(10, 2.7, 6.3)
+    nd = native(d)
+    @test 0.1 ≈ 1 / (nd.α + nd.β + 1)
+    # A fit leaves the trials alone.
+    @test ReparameterisedDistributions.parameter_support(d) ===
+        ((0.0, 1.0), (0.0, 1.0), nothing)
     @test mean(d) ≈ 3
     @test var(d) ≈ 10 * 0.3 * 0.7 * (1 + 9 * 0.1)
     for f in (mean, var, median, mode, skewness, kurtosis, entropy)

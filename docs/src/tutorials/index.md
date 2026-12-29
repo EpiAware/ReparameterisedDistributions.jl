@@ -98,7 +98,7 @@ They stay accurate as the overdispersion falls to zero, where the distribution i
 `BetaBinomial` is a number of successes out of `trials`, with the same `probability` in each trial.
 The trials of one record are correlated, so the counts vary more than a `Binomial`: the variance is `1 + (trials − 1)·correlation` times as large.
 A correlation of 0 is the `Binomial`.
-`trials` is data and stays a whole number.
+`trials` is data: it stays a whole number, and a fit should leave it as it is.
 
 `SkewNormal` cannot be truncated or censored and has no quantile, because Distributions has no distribution function for it.
 
