@@ -353,8 +353,8 @@ _y_eta(y, eta) = iszero(y) ? zero(y * eta) : y * eta
 # Poisson, log link: y * eta - exp(eta) - log(y!). A mean that overflows has no
 # finite log-density.
 function _valid_poisson(y, eta)
-    limit = log(floatmax(typeof(float(primal(one(eltype(eta)))))))
-    return _valid_counts(log, y, eta) && all(e -> primal(e) < limit, eta)
+    limit = log(floatmax(float(typeof(primal(one(eltype(eta)))))))
+    return all(_is_count, y) && all(e -> primal(e) < limit, eta)
 end
 function _poisson_log(y, eta)
     _valid_poisson(y, eta) || return _neg_inf(y, eta)
@@ -362,7 +362,8 @@ function _poisson_log(y, eta)
     for i in eachindex(y, eta)
         acc += _y_eta(y[i], eta[i]) - exp(eta[i]) - loggamma(y[i] + 1)
     end
-    return acc
+    # Not finite for a count above 0 at a mean of 0.
+    return isfinite(primal(acc)) ? acc : _neg_inf(y, eta)
 end
 
 # d/d eta = y - exp(eta).
@@ -375,6 +376,7 @@ function _poisson_log_grad(y, eta)
         acc += _y_eta(y[i], eta[i]) - mu - loggamma(y[i] + 1)
         g[k] = y[i] - mu
     end
+    isfinite(acc) || return _neg_inf(y, eta), zero(g)
     return acc, g
 end
 
