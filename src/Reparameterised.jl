@@ -63,6 +63,12 @@ ignored. The keywords can be in any order.
   `rand`, raises an error.
 - `alt_params`: the alternative parameters, as keywords.
 
+A parameter can be an array, such as a vector of means. The result is then an
+array of distributions, one for each element, that share the parameters given as
+one number. `product_distribution` of it is the distribution of the whole array
+of observations. For counts with one overdispersion it scores them together,
+which is faster than one at a time.
+
 A mean of 0 with an `sd` or `var` of 0 gives a point mass at 0 for `Gamma`,
 `LogNormal`, `Weibull` and `InverseGaussian`, as for an expected concentration
 of 0. So do values too small for the native parameters. Its `logpdf` is `0` at 0
@@ -208,7 +214,7 @@ end
     p = sortperm(collect(names))
     sorted = Tuple(collect(names)[p])
     permuted = Expr(:tuple, (:(vals[$(p[i])]) for i in eachindex(p))...)
-    return :(($(QuoteNode(sorted)), $permuted))
+    return :((Val($(QuoteNode(sorted))), $permuted))
 end
 
 # The construction shared by `reparameterise` and `rescale`. It sorts the names
@@ -228,12 +234,13 @@ function _build(
                 "and $(length(vals)) values"
         )
     )
-    cnames, cvals = _canonical(Val(names), vals)
+    sorted, cvals = _canonical(Val(names), vals)
     pvals = promote(map(float, cvals)...)
-    d = _reparameterised(D, cnames, pvals)
-    check_args && _check_args(D, Val(cnames), map(primal, pvals))
+    d = _reparameterised(D, _names_in(sorted), pvals)
+    check_args && _check_args(D, sorted, map(primal, pvals))
     return d
 end
+_names_in(::Val{names}) where {names} = names
 
 # Raises an error for invalid parameters. It works on plain numbers and has no
 # derivative.

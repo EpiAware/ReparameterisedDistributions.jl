@@ -17,6 +17,9 @@
         reparameterise(NegativeBinomial; mean = 8.0, dispersion = 2.0),
         reparameterise(NegativeBinomial; mean = 8.0, sd = 5.0),
         reparameterise(NegativeBinomial; mean = 8.0, var = 25.0),
+        reparameterise(NegativeBinomial; log_mean = 2.0, overdispersion = 0.5),
+        reparameterise(NegativeBinomial; log_mean = 2.0, dispersion = 2.0),
+        reparameterise(Poisson; log_mean = 2.0),
         reparameterise(Exponential; mean = 8.0),
         reparameterise(Exponential; rate = 0.5),
         reparameterise(

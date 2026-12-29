@@ -8,7 +8,7 @@ It adds a rule that keeps Enzyme out of the root-find behind a family that calls
 The package gives the derivative of the root itself, from the implicit function theorem.
 Load Enzyme to get it.
 
-It also adds rules for one `NegativeBinomial` count, and for the linear predictor and the fast log-densities of a `GLMDistribution`, so Enzyme differentiates them without runtime activity.
+It also adds rules for one `NegativeBinomial` count, for an array of counts that share one overdispersion, and for the linear predictor and the fast log-densities of a `GLMDistribution`, so Enzyme differentiates them without runtime activity.
 
 ## Public API
 

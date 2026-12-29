@@ -219,8 +219,14 @@ const _NegBinWrapper = Reparameterised{NegativeBinomial}
 # parameters, where its derivative would be `NaN`. They give a constant -1
 # instead, which is invalid too.
 _mean_overdispersion(::Val{(:mean, :overdispersion)}, vals) = vals
+_mean_value(vals) = haskey(vals, :mean) ? vals.mean : _capped_exp(vals.log_mean)
+# exp(x), with a mean that would overflow taken as one within range. The limit is
+# on `x`, as the derivative of an infinite `exp` can turn into `NaN`.
+function _capped_exp(x)
+    return exp(min(x, oftype(x, log(floatmax(typeof(primal(x)))) - 20)))
+end
 function _mean_overdispersion(::Val{names}, vals) where {names}
-    mean = NamedTuple{names}(vals).mean
+    mean = _mean_value(NamedTuple{names}(vals))
     a = _valid(NegativeBinomial, Val(names), vals) ?
         _overdispersion(Val(names), vals) : oftype(mean, -1)
     return mean, a
@@ -239,6 +245,8 @@ function _from_mean(
     end
 end
 _overdispersion(::Val{(:dispersion, :mean)}, vals) = _inverse(first(vals))
+_overdispersion(::Val{(:dispersion, :log_mean)}, vals) = _inverse(first(vals))
+_overdispersion(::Val{(:log_mean, :overdispersion)}, vals) = last(vals)
 _overdispersion(::Val{(:mean, :var)}, vals) = _overdispersion(vals...)
 function _overdispersion(::Val{(:mean, :sd)}, vals)
     mean, sd = vals
@@ -249,6 +257,7 @@ end
 # need them.
 const _NegBinNames = Union{
     Val{(:mean, :overdispersion)}, Val{(:dispersion, :mean)}, _NegBinSpread,
+    Val{(:log_mean, :overdispersion)}, Val{(:dispersion, :log_mean)},
 }
 _check_conversion(::Type{NegativeBinomial}, ::_NegBinNames, vals) = nothing
 
@@ -360,15 +369,37 @@ function _negbin_loglik_grad(y, mean, a)
     return val, T(by_mean), T(by_a)
 end
 
-function logpdf(d::_NegBinWrapper, y::Real)
-    return _from_mean((mean, a) -> _negbin_loglik(y, mean, a), d)
+# By the log of the mean, which holds where the mean itself does not fit.
+const _NegBinLogNames = Union{
+    Val{(:log_mean, :overdispersion)}, Val{(:dispersion, :log_mean)},
+}
+function _negbin_by_log(names::_NegBinLogNames, vals, y)
+    mean, a = _mean_overdispersion(names, vals)
+    eta = _log_mean(names, vals)
+    primal(mean) > 0 && primal(eta) < 34 && return _negbin_loglik(y, mean, a)
+    T = _negbin_type(mean, a, eltype(y))
+    _nonnegative(a) && primal(eta) < Inf || return convert(T, -Inf)
+    total, start = zero(T), _stirling_error(a)
+    for yi in y
+        _is_count(yi) && (iszero(yi) || primal(eta) > -Inf) ||
+            return convert(T, -Inf)
+        total += convert(T, _negbin_log_term(yi, eta, a, start))
+    end
+    return total
+end
+_log_mean(::Val{names}, vals) where {names} = NamedTuple{names}(vals).log_mean
+for (f, Y) in ((:logpdf, :Real), (:loglikelihood, :(AbstractArray{<:Real})))
+    @eval function $f(
+            d::Reparameterised{NegativeBinomial, names}, y::$Y
+        ) where {names}
+        Val(names) isa _NegBinLogNames && return _one_step(d.vals) do vals
+            return _negbin_by_log(Val(names), vals, y)
+        end
+        return _from_mean((mean, a) -> _negbin_loglik(y, mean, a), d)
+    end
 end
 
 pdf(d::_NegBinWrapper, y::Real) = exp(logpdf(d, y))
-
-function loglikelihood(d::_NegBinWrapper, y::AbstractArray{<:Real})
-    return _from_mean((mean, a) -> _negbin_loglik(y, mean, a), d)
-end
 
 # The distribution functions, from whichever tail is smaller. Between counts
 # they are those of the count below. Invalid parameters give 0, or -Inf for a

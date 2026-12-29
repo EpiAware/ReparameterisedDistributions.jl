@@ -19,6 +19,8 @@ let
         (Gamma, (rate = 0.5, shape = 3.0), reals),
         (NegativeBinomial, (mean = 10.0, overdispersion = 0.1), counts),
         (NegativeBinomial, (dispersion = 2.0, mean = 10.0), counts),
+        (NegativeBinomial, (log_mean = 2.3, overdispersion = 0.1), counts),
+        (Poisson, (log_mean = 2.3,), counts),
         (Exponential, (rate = 0.5,), reals),
         (Exponential, (mean = 2.0,), reals),
         (
@@ -51,5 +53,22 @@ let
             x -> logpdf($d, x), $xs
         )
         group["rand"] = @benchmarkable rand($d, $(length(xs)))
+    end
+
+    # Many counts with one overdispersion, scored in one call.
+    means = collect(range(2.0, 8.0; length = 100))
+    for (name, y) in (
+            "small" => [i % 12 for i in 1:100], "large" => 2 .* counts,
+        )
+        d = allow_missing("many $name counts", nothing) do
+            product_distribution(
+                reparameterise(
+                    NegativeBinomial; mean = means, overdispersion = 0.1
+                )
+            )
+        end
+        d === nothing && continue
+        SUITE["Evaluation"]["many $name counts"] =
+            @benchmarkable logpdf($d, $y)
     end
 end

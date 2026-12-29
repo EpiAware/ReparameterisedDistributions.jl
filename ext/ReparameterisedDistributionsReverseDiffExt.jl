@@ -5,7 +5,8 @@ module ReparameterisedDistributionsReverseDiffExt
 
 using ReparameterisedDistributions: ReparameterisedDistributions,
     Reparameterised, _poisson_log, _poisson_log_grad, _negbin_log,
-    _negbin_log_grad, _normal_id, _normal_id_grad, _bernoulli_logit,
+    _negbin_log_grad, _negbin_mean, _negbin_mean_grad, _normal_id,
+    _normal_id_grad, _bernoulli_logit,
     _bernoulli_logit_grad
 using ReverseDiff: ReverseDiff, ForwardDiff, SpecialInstruction, TrackedReal,
     capture, deriv, increment_deriv!, istracked, pull_value!, record!, tape,
@@ -138,6 +139,10 @@ function _value_and_grads(::typeof(_negbin_log), y, eta, a)
     val, g, g_a = _negbin_log_grad(y, eta, a)
     return val, (nothing, g, g_a)
 end
+function _value_and_grads(::typeof(_negbin_mean), y, mean, a)
+    val, g, g_a = _negbin_mean_grad(y, mean, a)
+    return val, (nothing, g, g_a)
+end
 function _value_and_grads(::typeof(_normal_id), y, eta, sd)
     val, g, g_y, g_sd = _normal_id_grad(y, eta, sd)
     return val, (g_y, g, g_sd)
@@ -166,7 +171,7 @@ for f in (:_poisson_log, :_bernoulli_logit)
         return _record_kernel($f, y, eta)
     end
 end
-for f in (:_negbin_log, :_normal_id), (E, P) in (
+for f in (:_negbin_log, :_negbin_mean, :_normal_id), (E, P) in (
             (:_TrackedVector, :Real), (:_TrackedVector, :TrackedReal),
             (:(AbstractVector{<:Real}), :TrackedReal),
         )
@@ -177,7 +182,10 @@ for f in (:_negbin_log, :_normal_id), (E, P) in (
     end
 end
 
-for f in (:_poisson_log, :_bernoulli_logit, :_negbin_log, :_normal_id)
+for f in (
+        :_poisson_log, :_bernoulli_logit, :_negbin_log, :_negbin_mean,
+        :_normal_id,
+    )
     @eval @noinline function ReverseDiff.special_forward_exec!(
             step::SpecialInstruction{typeof($f)}
         )
