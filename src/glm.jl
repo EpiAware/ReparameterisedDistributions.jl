@@ -379,8 +379,8 @@ function _poisson_log_grad(y, eta)
 end
 
 # NegativeBinomial, log link, which src/counts.jl sums over the counts: the
-# density in src/negbin.jl, which is the Poisson one at no overdispersion. Past eta = 34 it works from eta, not from exp(eta),
-# which may overflow.
+# density in src/negbin.jl, which is the Poisson one at no overdispersion. Past
+# eta = 34 it works from eta, not from exp(eta), which may overflow.
 _large_eta(eta, a) = eta > 34 && a > exp(-eta)
 
 function _negbin_log_term(y, eta, a, start)

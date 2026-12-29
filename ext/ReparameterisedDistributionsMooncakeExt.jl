@@ -13,9 +13,9 @@
 # (Weibull) conversion.
 module ReparameterisedDistributionsMooncakeExt
 
-using ReparameterisedDistributions: _check_args, _check_laws, _solve_moment_equation,
-    _valid, _poisson_log, _negbin_log, _negbin_mean, _negbin_loglik, _normal_id,
-    _bernoulli_logit
+using ReparameterisedDistributions: _check_args, _check_laws,
+    _solve_moment_equation, _valid, _poisson_log, _negbin_log, _negbin_mean,
+    _negbin_loglik, _normal_id, _bernoulli_logit
 using Mooncake: Mooncake
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{

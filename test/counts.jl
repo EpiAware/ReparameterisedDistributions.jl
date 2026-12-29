@@ -87,6 +87,13 @@ end
     @test logpdf(d, y) ≈ sum(logpdf.(laws, y))
     @test_throws DimensionMismatch logpdf(d, [1 2 3; 4 5 6])
 
+    # Three dimensions.
+    laws3 = reparameterise(
+        NegativeBinomial; mean = fill(2.0, 2, 2, 2), overdispersion = 0.5
+    )
+    y3 = reshape(0:7, 2, 2, 2)
+    @test logpdf(product_distribution(laws3), y3) ≈ sum(logpdf.(laws3, y3))
+
     # Several sets of counts, one in each column.
     first_column = product_distribution(laws[:, 1])
     @test logpdf(first_column, y) ≈

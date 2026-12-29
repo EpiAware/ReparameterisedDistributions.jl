@@ -49,7 +49,7 @@ module ADFixtures
     # `θ = [beta..., intercept, other parameter]`.
     const _GLM_X = [0.5 -1.0; -0.3 0.4; 1.2 0.1; 0.0 -0.6; -0.8 0.9]
     const _GLM_COUNTS = [3, 1, 6, 2, 0]
-    # No count is above 10, the number of them, so these are scored from a table.
+    # No count is above 10, the number of them, so a table scores them.
     const _MANY_X = collect(range(-1.0, 1.0; length = 10))
     const _MANY_COUNTS = [3, 1, 6, 2, 0, 4, 1, 0, 9, 2]
     # Counts too large for one.
@@ -870,7 +870,10 @@ module ADFixtures
                 NegativeBinomial, (; log_mean = 2.0, overdispersion = 0.5),
                 count_rows,
             ),
-            (NegativeBinomial, (; dispersion = 2.0, log_mean = 2.0), count_rows),
+            (
+                NegativeBinomial, (; dispersion = 2.0, log_mean = 2.0),
+                count_rows,
+            ),
             (Poisson, (; log_mean = 2.0), count_rows),
             (NegativeBinomial, (; mean = 8.0, var = 25.0), count_rows),
             (Exponential, (; mean = 8.0), real_rows),

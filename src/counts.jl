@@ -41,8 +41,8 @@ _sizes(x::Real, others...) = _sizes(others...)
 _sizes(x::AbstractArray, others...) = (size(x), _sizes(others...)...)
 _sizes() = ()
 # Inlined, as is all from `_build` to `logpdf`. Enzyme needs runtime activity to
-# differentiate a call that takes or returns constant data beside a fitted number
-# in one struct.
+# differentiate a call that takes or returns constant data beside a fitted
+# number in one struct.
 @inline function _law_array(
         ::Type{D}, ::Val{names}, vals::Tuple
     ) where {D, names}
@@ -137,7 +137,9 @@ end
     end
 end
 
-# Distributions calls `_logpdf` for one set of counts out of several.
+# Distributions calls `_logpdf` for one set of counts out of several, and for
+# arrays of three or more dimensions. It has methods of its own for a matrix, so
+# this needs them too.
 for f in (:logpdf, :_logpdf)
     @eval @inline function $f(
             d::Distributions.Product{S, T, V}, y::AbstractVector{<:Real}
@@ -145,24 +147,24 @@ for f in (:logpdf, :_logpdf)
             S <: ValueSupport, T <: Distributions.UnivariateDistribution{S},
             V <: ReparameterisedArray{T, 1},
         }
-        size(d.v) == size(y) || _throw_counts(size(d.v), size(y))
-        return _joint_logpdf(d.v, y)
+        return _checked_logpdf(d.v, y)
     end
     @eval @inline function $f(
-            d::Distributions.ProductDistribution{N, 0, <:ReparameterisedArray},
-            y::AbstractArray{<:Real, N}
-        ) where {N}
-        size(d.dists) == size(y) || _throw_counts(size(d.dists), size(y))
-        return _joint_logpdf(d.dists, y)
+            d::Distributions.ProductDistribution{2, 0, <:ReparameterisedArray},
+            y::AbstractMatrix{<:Real}
+        )
+        return _checked_logpdf(d.dists, y)
     end
 end
-# Distributions has its own for a matrix, which this has to be clearer than.
 @inline function _logpdf(
-        d::Distributions.ProductDistribution{2, 0, <:ReparameterisedArray},
-        y::AbstractMatrix{<:Real}
-    )
-    size(d.dists) == size(y) || _throw_counts(size(d.dists), size(y))
-    return _joint_logpdf(d.dists, y)
+        d::Distributions.ProductDistribution{N, 0, <:ReparameterisedArray},
+        y::AbstractArray{<:Real, N}
+    ) where {N}
+    return _checked_logpdf(d.dists, y)
+end
+@inline function _checked_logpdf(laws, y)
+    size(laws) == size(y) || _throw_counts(size(laws), size(y))
+    return _joint_logpdf(laws, y)
 end
 @noinline function _throw_counts(laws, y)
     throw(DimensionMismatch("there are $(laws) laws and $(y) counts"))

@@ -220,8 +220,8 @@ const _NegBinWrapper = Reparameterised{NegativeBinomial}
 # instead, which is invalid too.
 _mean_overdispersion(::Val{(:mean, :overdispersion)}, vals) = vals
 _mean_value(vals) = haskey(vals, :mean) ? vals.mean : _capped_exp(vals.log_mean)
-# exp(x), with a mean that would overflow taken as one within range. The limit is
-# on `x`, as the derivative of an infinite `exp` can turn into `NaN`.
+# exp(x), with a mean that would overflow taken as one within range. The limit
+# is on `x`, as the derivative of an infinite `exp` can turn into `NaN`.
 function _capped_exp(x)
     return exp(min(x, oftype(x, log(floatmax(typeof(primal(x)))) - 20)))
 end
