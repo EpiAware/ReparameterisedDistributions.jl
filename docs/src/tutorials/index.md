@@ -72,6 +72,8 @@ logpdf(censored(empty; lower = 0.5), 0.5)
 | `NegativeBinomial` | `mean`, `dispersion` | `var = mean + mean² / dispersion`, the reciprocal convention |
 | `NegativeBinomial` | `mean`, `sd` | `overdispersion = (var − mean) / mean²`; the variance must be at least the mean |
 | `NegativeBinomial` | `mean`, `var` | as above, given the variance |
+| `NegativeBinomial` | `log_mean`, and `overdispersion` or `dispersion` | as above, given the log of the mean |
+| `Poisson` | `log_mean` | the native mean is `exp(log_mean)` |
 | `Normal` | `mean`, `sd` | both are native |
 | `Normal` | `mean`, `var` | as above, given the variance |
 | `Exponential` | `mean` | the mean is the native scale |
@@ -115,6 +117,36 @@ mean(rescale(nb, 3.0))
 
 The keyword `parameter` names the one to scale, `:mean` by default.
 It must be one that `d` was built with, or `rescale` raises an `ArgumentError`.
+
+## Many counts at once
+
+Give a vector or matrix of means and the result is an array of distributions, one for each mean.
+`product_distribution` makes one distribution of them, which goes on the right of `~` in a Turing model.
+
+```@example getting-started
+means = [4.0, 6.5, 9.0, 12.0]
+laws = reparameterise(NegativeBinomial; mean = means, overdispersion = 0.1)
+counts = [3, 8, 7, 15]
+
+logpdf(product_distribution(laws), counts)
+```
+
+The overdispersion here is one number, so all the counts share it and are scored together.
+Its gradient is then much faster than with one distribution for each count.
+This holds for `overdispersion` or `dispersion`, with `mean` or `log_mean`, and for a `Poisson` with `log_mean`.
+Use `log_mean` if the model has the log of the mean, as it is faster still.
+A parameter that is an array too, or an `sd` or `var`, gives the same answer as one distribution for each count, at its speed.
+
+To leave out missing counts, pick the ones that were seen:
+
+```@example getting-started
+partly = [3, missing, 7, 15]
+seen = .!ismissing.(partly)
+
+logpdf(product_distribution(laws[seen]), Int.(partly[seen]))
+```
+
+For an overdispersion that differs by group, build the array for each group and add up their log-densities.
 
 ## GLM likelihoods
 

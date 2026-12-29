@@ -189,6 +189,52 @@ function valid_moments(
         isfinite(1 / dispersion)
 end
 
+# Counts by the log of their mean, which can be any real number, and -Inf for a
+# mean of 0.
+function to_native(
+        ::Type{NegativeBinomial}, ::Val{(:log_mean, :overdispersion)}, vals
+    )
+    by_mean = (_capped_exp(vals[1]), vals[2])
+    return to_native(NegativeBinomial, Val((:mean, :overdispersion)), by_mean)
+end
+function valid_moments(
+        ::Type{NegativeBinomial}, ::Val{(:log_mean, :overdispersion)}, vals
+    )
+    log_mean, a = vals
+    return log_mean < Inf && isfinite(a) && a >= 0
+end
+function parameter_support(
+        ::Type{NegativeBinomial}, ::Val{(:log_mean, :overdispersion)}
+    )
+    return (-Inf, Inf), (0.0, Inf)
+end
+
+function to_native(
+        ::Type{NegativeBinomial}, ::Val{(:dispersion, :log_mean)}, vals
+    )
+    by_mean = (vals[1], _capped_exp(vals[2]))
+    return to_native(NegativeBinomial, Val((:dispersion, :mean)), by_mean)
+end
+function valid_moments(
+        ::Type{NegativeBinomial}, ::Val{(:dispersion, :log_mean)}, vals
+    )
+    dispersion, log_mean = vals
+    return log_mean < Inf && dispersion > 0 && isfinite(1 / dispersion)
+end
+function parameter_support(
+        ::Type{NegativeBinomial}, ::Val{(:dispersion, :log_mean)}
+    )
+    return (0.0, Inf), (-Inf, Inf)
+end
+
+function to_native(::Type{Poisson}, ::Val{(:log_mean,)}, vals)
+    return Poisson(exp(only(vals)); check_args = false)
+end
+function valid_moments(::Type{Poisson}, ::Val{(:log_mean,)}, vals)
+    return isfinite(exp(only(vals)))
+end
+parameter_support(::Type{Poisson}, ::Val{(:log_mean,)}) = ((-Inf, Inf),)
+
 # Exponential by mean, which is its native scale.
 function to_native(::Type{Exponential}, ::Val{(:mean,)}, vals)
     return Exponential(only(vals); check_args = false)

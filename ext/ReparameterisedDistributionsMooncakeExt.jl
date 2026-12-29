@@ -13,9 +13,9 @@
 # (Weibull) conversion.
 module ReparameterisedDistributionsMooncakeExt
 
-using ReparameterisedDistributions: _check_args, _solve_moment_equation,
-    _valid, _poisson_log, _negbin_log, _negbin_loglik, _normal_id,
-    _bernoulli_logit
+using ReparameterisedDistributions: _check_args, _check_laws,
+    _solve_moment_equation, _valid, _poisson_log, _negbin_log, _negbin_mean,
+    _negbin_loglik, _normal_id, _bernoulli_logit
 using Mooncake: Mooncake
 
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
@@ -28,6 +28,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_args), Type, Val, Tuple,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_laws), Type, Val, Int, Vararg,
 }
 
 # The fused GLM kernels (src/glm.jl) and the NegativeBinomial log density
@@ -42,6 +45,9 @@ Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_negbin_log), AbstractVector{<:Real}, Vector{Float64}, Float64,
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_negbin_mean), AbstractVector{<:Real}, Vector{Float64}, Float64,
 }
 Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_negbin_loglik), Real, Float64, Float64,

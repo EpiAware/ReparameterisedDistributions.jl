@@ -21,7 +21,8 @@ module ADFixtures
     using Distributions: Bernoulli, Beta, Exponential, Frechet, Gamma,
         InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
         SkewNormal, Weibull, ccdf, cdf, censored, logccdf, logcdf,
-        logdiffcdf, loglikelihood, logpdf, mean, params, pdf, truncated
+        logdiffcdf, loglikelihood, logpdf, mean, params, pdf,
+        product_distribution, truncated
     import ReparameterisedDistributions as RD
     using ReparameterisedDistributions: GLMDistribution, reparameterise
     using SpecialFunctions: gamma
@@ -48,6 +49,11 @@ module ADFixtures
     # `θ = [beta..., intercept, other parameter]`.
     const _GLM_X = [0.5 -1.0; -0.3 0.4; 1.2 0.1; 0.0 -0.6; -0.8 0.9]
     const _GLM_COUNTS = [3, 1, 6, 2, 0]
+    # No count is above 10, the number of them, so a table scores them.
+    const _MANY_X = collect(range(-1.0, 1.0; length = 10))
+    const _MANY_COUNTS = [3, 1, 6, 2, 0, 4, 1, 0, 9, 2]
+    # Counts too large for one.
+    const _LARGE_COUNTS = [30, 0, 61, 22, 5, 41, 13, 8, 95, 27]
     const _GLM_BINARY = [1, 0, 1, 1, 0]
     const _GLM_REALS = [0.7, -0.4, 1.9, 0.2, -1.1]
     const _GLM_POSITIVE = [1.2, 0.6, 3.4, 0.9, 0.3]
@@ -403,6 +409,51 @@ module ADFixtures
             _gamma_meanshape_loglik([-θ[1], θ[2]], obs)
     end
 
+    # Many counts scored in one call, with a mean each. The parameters are an
+    # intercept, a slope and the spread.
+    _joint(; kw...) = product_distribution(
+        reparameterise(NegativeBinomial; kw..., check_args = false)
+    )
+    function _counts_by_mean(θ, x, y)
+        means = exp.(θ[1] .+ θ[2] .* x)
+        return logpdf(_joint(; mean = means, overdispersion = θ[3]), y)
+    end
+    function _counts_by_log_mean(θ, x, y)
+        log_mean = θ[1] .+ θ[2] .* x
+        return logpdf(_joint(; log_mean, dispersion = θ[3]), y)
+    end
+    function _counts_means_only(θ, x, y)
+        means = exp.(θ[1] .+ θ[2] .* x)
+        return logpdf(_joint(; mean = means, overdispersion = 0.5), y)
+    end
+    function _counts_spread_only(θ, means, y)
+        return logpdf(_joint(; mean = means, overdispersion = θ[1]), y)
+    end
+    function _poisson_counts(θ, x, y)
+        laws = reparameterise(
+            Poisson; log_mean = θ[1] .+ θ[2] .* x, check_args = false
+        )
+        return logpdf(product_distribution(laws), y)
+    end
+    function _nbinom_logmean_loglik(θ, counts)
+        d = reparameterise(
+            NegativeBinomial; log_mean = θ[1], overdispersion = θ[2],
+            check_args = false
+        )
+        return sum(y -> logpdf(d, y), counts)
+    end
+    function _nbinom_dispersion_logmean_loglik(θ, counts)
+        d = reparameterise(
+            NegativeBinomial; dispersion = θ[1], log_mean = θ[2],
+            check_args = false
+        )
+        return loglikelihood(d, counts)
+    end
+    function _poisson_logmean_loglik(θ, counts)
+        d = reparameterise(Poisson; log_mean = θ[1], check_args = false)
+        return sum(y -> logpdf(d, y), counts)
+    end
+
     # `f` with each parameter in turn at an impossible value, plus `f` at good
     # ones, so that the right gradient is not zero. `θ` is the impossible values
     # and then the good ones. The conversion's derivative can overflow at the
@@ -444,6 +495,15 @@ module ADFixtures
                 "NegativeBinomial(mean, var)", _nbinom_meanvar_loglik,
                 [8.0, 25.0], _COUNTS,
             ),
+            (
+                "NegativeBinomial(log_mean, overdispersion)",
+                _nbinom_logmean_loglik, [2.3, 0.1], _COUNTS,
+            ),
+            (
+                "NegativeBinomial(dispersion, log_mean)",
+                _nbinom_dispersion_logmean_loglik, [2.0, 2.3], _COUNTS,
+            ),
+            ("Poisson(log_mean)", _poisson_logmean_loglik, [2.3], _COUNTS),
             ("Exponential(rate)", _exponential_rate_loglik, [0.5], _OBS),
             (
                 "SkewNormal(centre, mass_below_centre, scale)",
@@ -740,6 +800,41 @@ module ADFixtures
                 (Constant(_GLM_X), Constant(_GLM_COUNTS)),
             ),
             (
+                "many counts by mean", _counts_by_mean, [1.0, 0.3, 0.4],
+                (Constant(_MANY_X), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "many counts by log mean", _counts_by_log_mean, [1.0, 0.3, 2.5],
+                (Constant(_MANY_X), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "many large counts by mean", _counts_by_mean, [3.0, 0.3, 0.4],
+                (Constant(_MANY_X), Constant(_LARGE_COUNTS)),
+            ),
+            (
+                "many large counts by log mean", _counts_by_log_mean,
+                [3.0, 0.3, 2.5], (Constant(_MANY_X), Constant(_LARGE_COUNTS)),
+            ),
+            (
+                "many counts in a matrix", _counts_by_mean, [1.0, 0.3, 0.4],
+                (
+                    Constant(reshape(_MANY_X, 5, 2)),
+                    Constant(reshape(_MANY_COUNTS, 5, 2)),
+                ),
+            ),
+            (
+                "many counts, only the means fitted", _counts_means_only,
+                [1.0, 0.3], (Constant(_MANY_X), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "many counts, only the spread fitted", _counts_spread_only,
+                [0.4], (Constant(exp.(_MANY_X)), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "many Poisson counts by log mean", _poisson_counts, [1.0, 0.3],
+                (Constant(_MANY_X), Constant(_MANY_COUNTS)),
+            ),
+            (
                 "GLM Normal identity loglik", _glm_normal,
                 [0.3, -0.2, 0.5, 0.8],
                 (Constant(_GLM_X), Constant(_GLM_REALS)),
@@ -771,6 +866,15 @@ module ADFixtures
             ),
             (NegativeBinomial, (; mean = 8.0, dispersion = 2.0), count_rows),
             (NegativeBinomial, (; mean = 8.0, sd = 5.0), count_rows),
+            (
+                NegativeBinomial, (; log_mean = 2.0, overdispersion = 0.5),
+                count_rows,
+            ),
+            (
+                NegativeBinomial, (; dispersion = 2.0, log_mean = 2.0),
+                count_rows,
+            ),
+            (Poisson, (; log_mean = 2.0), count_rows),
             (NegativeBinomial, (; mean = 8.0, var = 25.0), count_rows),
             (Exponential, (; mean = 8.0), real_rows),
             (Exponential, (; rate = 0.5), real_rows),

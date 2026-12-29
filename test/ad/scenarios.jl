@@ -142,6 +142,21 @@ end
                 glm(NegativeBinomial, X, θ[1:2]; overdispersion = θ[3]), counts
             ), [0.3, -0.2, 0.5],
         ),
+        "many counts" => (
+            θ -> ADFixtures._counts_by_mean(
+                θ, ADFixtures._MANY_X, ADFixtures._MANY_COUNTS
+            ), [1.0, 0.3, 0.4],
+        ),
+        "many large counts by log mean" => (
+            θ -> ADFixtures._counts_by_log_mean(
+                θ, ADFixtures._MANY_X, ADFixtures._LARGE_COUNTS
+            ), [3.0, 0.3, 2.5],
+        ),
+        "many Poisson counts" => (
+            θ -> ADFixtures._poisson_counts(
+                θ, ADFixtures._MANY_X, ADFixtures._MANY_COUNTS
+            ), [1.0, 0.3],
+        ),
         "Normal, with fitted observations" => (
             θ -> logpdf(glm(Normal, X, θ[1:2]; sd = θ[3]), θ[4:end]),
             [0.3, -0.2, 0.8, reals...],
@@ -669,6 +684,72 @@ end
 end
 
 # The same for the GLMs, whose kernels also choose a formula by the parameters.
+# The table is chosen from the counts alone. For counts too large for one, the
+# formula changes where the overdispersion passes 1e-4, so the points lie on
+# both sides of it.
+@testitem "Many counts on a replayed compiled tape" tags = [
+    :ad, :reversediff_compiled,
+] setup = [ADHelpers] begin
+    using ReverseDiff: ReverseDiff
+    using ForwardDiff: ForwardDiff
+    x = ADFixtures._MANY_X
+    small, large = ADFixtures._MANY_COUNTS, ADFixtures._LARGE_COUNTS
+    by_a = (
+        [3.0, 0.3, 0.3], [2.5, -0.2, 9.0e-5], [3.0, 0.3, 1.1e-4],
+        [2.0, 0.1, 0.0], [40.0, 0.3, 0.5], [3.0, 0.3, -1.0],
+    )
+    by_r = map(p -> [p[1], p[2], p[3] > 0 ? inv(p[3]) : p[3]], by_a)
+    for (f, points) in (
+                (ADFixtures._counts_by_mean, by_a),
+                (ADFixtures._counts_by_log_mean, by_r),
+                (ADFixtures._poisson_counts, map(p -> p[1:2], by_a)),
+            ), y in (small, large)
+        target(θ) = f(θ, x, y)
+        for start in points
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(target, start))
+            for p in points
+                out = ReverseDiff.DiffResults.GradientResult(p)
+                ReverseDiff.gradient!(out, tape, p)
+                @test ReverseDiff.DiffResults.value(out) ≈ target(p)
+                @test ReverseDiff.DiffResults.gradient(out) ≈
+                    ForwardDiff.gradient(target, p)
+            end
+        end
+    end
+end
+
+# The first gradient of a session, where nothing is compiled yet and Enzyme sees
+# the overdispersion as a constant.
+@testitem "The means of many counts, fitted in a new session" tags = [
+    :ad, :enzyme, :enzyme_reverse,
+] setup = [ADHelpers] begin
+    using ForwardDiff: ForwardDiff
+    θ = [1.0, 0.3]
+    want = ForwardDiff.gradient(θ) do θ
+        ADFixtures._counts_means_only(
+            θ, ADFixtures._MANY_X, ADFixtures._MANY_COUNTS
+        )
+    end
+    script = """
+    using ReparameterisedDistributions, Enzyme
+    using ReparameterisedDistributions.Distributions
+    function score(θ, x, y)
+        laws = reparameterise(
+            NegativeBinomial; mean = exp.(θ[1] .+ θ[2] .* x),
+            overdispersion = 0.5, check_args = false
+        )
+        return logpdf(product_distribution(laws), y)
+    end
+    x, y = $(ADFixtures._MANY_X), $(ADFixtures._MANY_COUNTS)
+    print(first(gradient(Reverse, score, $θ, Const(x), Const(y))))
+    """
+    path = join(Base.load_path(), Sys.iswindows() ? ";" : ":")
+    cmd = `$(Base.julia_cmd()) --startup-file=no -e $script`
+    out = read(addenv(cmd, "JULIA_LOAD_PATH" => path), String)
+    got = parse.(Float64, split(strip(out, ['[', ']']), ","))
+    @test got ≈ want
+end
+
 @testitem "GLM on a replayed compiled tape" tags = [
     :ad, :reversediff_compiled,
 ] setup = [ADHelpers] begin

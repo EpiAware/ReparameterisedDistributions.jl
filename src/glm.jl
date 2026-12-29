@@ -350,53 +350,52 @@ end
 # `y * eta`, with `0 * -Inf` as the limit `0`: a zero count at a zero mean.
 _y_eta(y, eta) = iszero(y) ? zero(y * eta) : y * eta
 
-# Counts with no infinite mean, which has no finite log-density.
-_valid_counts(y, eta) = all(_is_count, y) && !any(e -> primal(e) == Inf, eta)
-
-# Poisson, log link: y * eta - exp(eta) - log(y!).
+# Poisson, log link: y * eta - exp(eta) - log(y!). A mean that overflows has no
+# finite log-density.
+function _valid_poisson(y, eta)
+    limit = log(floatmax(float(typeof(primal(one(eltype(eta)))))))
+    return all(_is_count, y) && all(e -> primal(e) < limit, eta)
+end
 function _poisson_log(y, eta)
-    _valid_counts(y, eta) || return _neg_inf(y, eta)
+    _valid_poisson(y, eta) || return _neg_inf(y, eta)
     acc = zero(_neg_inf(y, eta))
     for i in eachindex(y, eta)
         acc += _y_eta(y[i], eta[i]) - exp(eta[i]) - loggamma(y[i] + 1)
     end
-    return acc
+    # Not finite for a count above 0 at a mean of 0.
+    return isfinite(primal(acc)) ? acc : _neg_inf(y, eta)
 end
 
 # d/d eta = y - exp(eta).
 function _poisson_log_grad(y, eta)
     acc = zero(_neg_inf(y, eta))
     g = zeros(typeof(acc), length(eta))
-    _valid_counts(y, eta) || return _neg_inf(y, eta), g
+    _valid_poisson(y, eta) || return _neg_inf(y, eta), g
     for (k, i) in enumerate(eachindex(y, eta))
         mu = exp(eta[i])
         acc += _y_eta(y[i], eta[i]) - mu - loggamma(y[i] + 1)
         g[k] = y[i] - mu
     end
+    isfinite(acc) || return _neg_inf(y, eta), zero(g)
     return acc, g
 end
 
-# NegativeBinomial, log link: the density in src/negbin.jl, which is the Poisson
-# one at no overdispersion. Past eta = 34 it works from eta, not from exp(eta),
-# which may overflow.
+# NegativeBinomial, log link, which src/counts.jl sums over the counts: the
+# density in src/negbin.jl, which is the Poisson one at no overdispersion. Past
+# eta = 34 it works from eta, not from exp(eta), which may overflow.
 _large_eta(eta, a) = eta > 34 && a > exp(-eta)
 
 function _negbin_log_term(y, eta, a, start)
     _large_eta(eta, a) && return _negbin_logpdf_large(y, eta, a, start)
     mean = exp(eta)
     isfinite(mean) || return oftype(a * mean, -Inf)
-    return _negbin_logpdf(y, mean, a, start)
-end
-
-function _negbin_log(y, eta, a)
-    (_nonnegative(a) && _valid_counts(y, eta)) ||
-        return _neg_inf(y, eta, a)
-    acc = zero(_neg_inf(y, eta, a))
-    start = _stirling_error(a)
-    for i in eachindex(y, eta)
-        acc += _negbin_log_term(y[i], eta[i], a, start)
+    if iszero(primal(mean)) && primal(eta) > -Inf
+        # The mean underflows. So close to 0 the log-density is linear in eta.
+        low = log(floatmin(typeof(primal(mean)))) + 10
+        at_low = _negbin_logpdf(y, oftype(mean, exp(low)), a, start)
+        return at_low + _y_eta(y, eta - low)
     end
-    return acc
+    return _negbin_logpdf(y, mean, a, start)
 end
 
 # The derivatives of `_negbin_log_term` with respect to eta and `a`, given
@@ -420,21 +419,6 @@ function _negbin_log_slopes(y, eta, a, start_slope)
     end
     rest = _stirling_error_slope(a / t) / t^2 - start_slope - y / (2t)
     return g, deviance + rest
-end
-
-function _negbin_log_grad(y, eta, a)
-    acc = zero(_neg_inf(y, eta, a))
-    g = zeros(typeof(acc), length(eta))
-    g_a = zero(acc)
-    (_nonnegative(a) && _valid_counts(y, eta)) ||
-        return _neg_inf(y, eta, a), g, g_a
-    start, start_slope = _stirling_error(a), _stirling_error_slope(a)
-    for (k, i) in enumerate(eachindex(y, eta))
-        acc += _negbin_log_term(y[i], eta[i], a, start)
-        g[k], d_a = _negbin_log_slopes(y[i], eta[i], a, start_slope)
-        g_a += d_a
-    end
-    return acc, g, g_a
 end
 
 # Normal, identity link: -n * (log(2 pi) / 2 + log(sd)) - ss / (2 sd^2), with

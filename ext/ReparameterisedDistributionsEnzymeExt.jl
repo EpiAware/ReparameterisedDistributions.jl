@@ -5,9 +5,11 @@
 # gradient goes silently wrong.
 module ReparameterisedDistributionsEnzymeExt
 
-using ReparameterisedDistributions: _at_invalid, _solve_moment_equation,
+using ReparameterisedDistributions: _at_invalid, _check_laws,
+    _solve_moment_equation,
     _Data, _linear_predictor, _poisson_log, _poisson_log_grad, _negbin_log,
-    _negbin_log_grad, _negbin_loglik, _negbin_loglik_grad, _normal_id,
+    _negbin_log_grad, _negbin_mean, _negbin_mean_grad, _negbin_loglik,
+    _negbin_loglik_grad, _normal_id,
     _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad, _inverse,
     _overdispersion
 using Enzyme: Enzyme, Active, Annotation, BatchDuplicated, Const, Duplicated
@@ -16,6 +18,7 @@ using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, FwdConfigWidth,
 
 EnzymeRules.inactive(::typeof(_solve_moment_equation), args...) = nothing
 EnzymeRules.inactive(::typeof(_at_invalid), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_laws), args...) = nothing
 
 # The GLM linear predictor `eta = X * beta .+ intercept .+ offset`, with `X`
 # wrapped as `_Data`. A sparse `X` is passed by reference, and Enzyme needs
@@ -209,24 +212,29 @@ function EnzymeRules.reverse(
     return (_scalar(mean, d, grads[1]), _scalar(var, d, grads[2]))
 end
 
-function EnzymeRules.augmented_primal(
-        config::RevConfigWidth{1}, ::Const{typeof(_negbin_log)}, ::Type,
-        y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers},
-        a::Annotation{<:_Number}
+# Many counts, by their log means or their means (src/counts.jl).
+for (f, fg) in (
+        (_negbin_log, _negbin_log_grad), (_negbin_mean, _negbin_mean_grad),
     )
-    val, g, g_a = _negbin_log_grad(y.val, eta.val, a.val)
-    return AugmentedReturn(_primal(config, val), nothing, (g, g_a))
-end
+    @eval function EnzymeRules.augmented_primal(
+            config::RevConfigWidth{1}, ::Const{typeof($f)}, ::Type,
+            y::Annotation{<:_Numbers}, x::Annotation{<:_Numbers},
+            a::Annotation{<:_Number}
+        )
+        val, g, g_a = $fg(y.val, x.val, a.val)
+        return AugmentedReturn(_primal(config, val), nothing, (g, g_a))
+    end
 
-function EnzymeRules.reverse(
-        config::RevConfigWidth{1}, ::Const{typeof(_negbin_log)}, dret, tape,
-        y::Annotation{<:_Numbers}, eta::Annotation{<:_Numbers},
-        a::Annotation{<:_Number}
-    )
-    g, g_a = tape
-    d = _adjoint(dret)
-    _accumulate!(config, eta, d, g)
-    return (nothing, nothing, _scalar(a, d, g_a))
+    @eval function EnzymeRules.reverse(
+            config::RevConfigWidth{1}, ::Const{typeof($f)}, dret, tape,
+            y::Annotation{<:_Numbers}, x::Annotation{<:_Numbers},
+            a::Annotation{<:_Number}
+        )
+        g, g_a = tape
+        d = _adjoint(dret)
+        _accumulate!(config, x, d, g)
+        return (nothing, nothing, _scalar(a, d, g_a))
+    end
 end
 
 function EnzymeRules.augmented_primal(

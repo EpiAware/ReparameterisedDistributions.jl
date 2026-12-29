@@ -88,6 +88,8 @@ include("families.jl")
 include("negbin.jl")
 # Generalised linear model likelihoods over an observation vector.
 include("glm.jl")
+# Many counts with a mean each and one overdispersion.
+include("counts.jl")
 # The interface test suite's stub; its implementation is a package extension
 # on Test, so a test suite reaches it with `using Test`.
 include("testing.jl")
