@@ -48,7 +48,9 @@ end
 # as the trials of a `BetaBinomial`, is stored as an `Int`. `_vals` gives them
 # all as one type again, as the methods for any family take them.
 _stored(::Type, ::Val, vals) = vals
-_vals(d::Reparameterised) = promote(d.vals...)
+_vals(d::Reparameterised) = _one_type(d.vals)
+_one_type(vals::NTuple{N, T}) where {N, T <: Real} = vals
+_one_type(vals) = promote(vals...)
 # One type of float. Promoted first, as a whole number does not widen a Float32.
 _floats(vals) = map(float, promote(vals...))
 
@@ -598,16 +600,8 @@ logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
 ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0.0, d, x)
 logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
-# The law whose cdf to use. Two families have their own, which need no
-# conversion.
-@inline function _law_for_cdf(::Type{D}, names::Val, vals) where {D}
-    return to_native(D, names, vals)
-end
-@inline function _law_for_cdf(
-        ::Type{D}, ::Val{names}, vals
-    ) where {D <: Union{BetaBinomial, NegativeBinomial}, names}
-    return _reparameterised(D, names, vals)
-end
+# These have their own cdfs, which need no conversion.
+const _OwnCdf = Union{BetaBinomial, NegativeBinomial}
 
 # log P(y < X <= x), from the upper tail when both points are above the mean.
 # The Distributions method always uses the lower one, whose logs are both 0 far
@@ -623,7 +617,8 @@ function logdiffcdf(
             inside = primal(low) < 0 <= primal(high)
             return T(inside && _is_zero(D, Val(names), vals) ? 0.0 : -Inf)
         end
-        law = _law_for_cdf(D, Val(names), vals)
+        law = D <: _OwnCdf ? _reparameterised(D, names, vals) :
+            to_native(D, Val(names), vals)
         upper = primal(low) > primal(mean(law))
         big = upper ? logccdf_ad_safe(law, low) : logcdf_ad_safe(law, high)
         small = upper ? logccdf_ad_safe(law, high) : logcdf_ad_safe(law, low)
@@ -703,7 +698,8 @@ function _truncation(
     # At invalid parameters nothing is cut off (see above).
     T = eltype(args)
     _valid(D, Val(names), vals) || return _interval(T(-Inf), zero(T), zero(T))
-    law = _law_for_cdf(D, Val(names), vals)
+    law = D <: _OwnCdf ? _reparameterised(D, names, vals) :
+        to_native(D, Val(names), vals)
     # Nor does a bound at or past the edge of the support cut anything off. It
     # is dropped because the log of a probability of 0 has no finite derivative.
     cuts_low = l !== nothing && primal(l) > primal(minimum(law))
