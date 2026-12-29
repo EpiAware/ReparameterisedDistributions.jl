@@ -244,8 +244,6 @@ end
     )
     return _betabinom_shared(y, _flat(trials), p, c)
 end
-_flat(trials::Real) = trials
-_flat(trials::AbstractArray) = vec(trials)
 
 # --- The distribution function -----------------------------------------------
 

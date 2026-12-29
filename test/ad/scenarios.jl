@@ -152,6 +152,16 @@ end
                 θ, ADFixtures._MANY_X, ADFixtures._LARGE_COUNTS
             ), [3.0, 0.3, 2.5],
         ),
+        "a spread for each count" => (
+            θ -> ADFixtures._each_by_mean(
+                θ, ADFixtures._MANY_X, ADFixtures._MANY_COUNTS
+            ), [1.0, 0.3, 0.4, 0.4],
+        ),
+        "a spread for each large count by log mean" => (
+            θ -> ADFixtures._each_by_log_mean(
+                θ, ADFixtures._MANY_X, ADFixtures._LARGE_COUNTS
+            ), [3.0, 0.3, 2.5, 0.4],
+        ),
         "BetaBinomial" => (
             θ -> ADFixtures._betabinom_loglik(θ, ADFixtures._FEW), [0.1, 0.3],
         ),
@@ -714,10 +724,22 @@ end
         [2.0, 0.1, 0.0], [40.0, 0.3, 0.5], [3.0, 0.3, -1.0],
     )
     by_r = map(p -> [p[1], p[2], p[3] > 0 ? inv(p[3]) : p[3]], by_a)
+    # A spread for each count, some on each side of 1e-4 or all on one.
+    each_a = (
+        [3.0, 0.3, 0.4, 0.4], [2.5, -0.2, 1.0e-4, 1.0],
+        [2.0, 0.1, 1.0e-6, 0.1], [40.0, 0.3, 0.4, 0.2], [3.0, 0.3, -1.0, 0.1],
+    )
+    each_r = map(p -> [p[1], p[2], inv(p[3]), -p[4]], each_a)
     for (f, points) in (
                 (ADFixtures._counts_by_mean, by_a),
                 (ADFixtures._counts_by_log_mean, by_r),
+                (ADFixtures._each_by_mean, each_a),
+                (ADFixtures._each_by_log_mean, each_r),
                 (ADFixtures._poisson_counts, map(p -> p[1:2], by_a)),
+                (
+                    ADFixtures._poisson_by_mean,
+                    ([3.0, 0.4], [0.1, 9.0], [-1.0, 0.4]),
+                ),
             ), y in (small, large)
         target(θ) = f(θ, x, y)
         for start in points
@@ -730,6 +752,45 @@ end
                     ForwardDiff.gradient(target, p)
             end
         end
+    end
+end
+
+# The slope of a count above 0 overflows below a mean of 1e-300, where it is
+# held at a finite value. The others are right.
+@testitem "Counts at a mean just above 0" tags = [
+    :ad, :forwarddiff, :enzyme, :enzyme_forward, :mooncake, :mooncake_forward,
+] setup = [ADHelpers] begin
+    using ADFixtures: NegativeBinomial, Poisson, logpdf, product_distribution,
+        reparameterise
+    by_mean(D; kw...) = (m, y) -> logpdf(
+        product_distribution(
+            reparameterise(D; mean = m, kw..., check_args = false)
+        ), y
+    )
+    backends = (
+        ADTypes.AutoForwardDiff(), ADTypes.AutoReverseDiff(),
+        ADTypes.AutoEnzyme(mode = Enzyme.Forward),
+        ADTypes.AutoEnzyme(mode = Enzyme.Reverse),
+        ADTypes.AutoMooncake(), ADTypes.AutoMooncakeForward(),
+    )
+    for f in (
+                by_mean(Poisson),
+                by_mean(NegativeBinomial; overdispersion = 0.0),
+                by_mean(NegativeBinomial; overdispersion = [0.0, 0.3, 0.0]),
+            ), y in ([3, 0, 4], [30, 0, 4]), backend in backends
+        gradient(m) = DifferentiationInterface.gradient(
+            f, backend, [m, 0.0, 2.0], Constant(y)
+        )
+        @test gradient(1.0e-300) ≈ [y[1] / 1.0e-300, -1.0, 1.0]
+        near = gradient(1.0e-310)
+        @test 1.0e300 < near[1] < Inf
+        @test near[2:3] ≈ [-1.0, 1.0]
+        # No count at a mean of 0, and one there.
+        at_zero(k) = DifferentiationInterface.gradient(
+            f, backend, [0.0, 0.0, 2.0], Constant([k, 0, 4])
+        )
+        @test at_zero(0) ≈ [-1.0, -1.0, 1.0]
+        @test all(iszero, at_zero(1))
     end
 end
 

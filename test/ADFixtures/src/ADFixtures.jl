@@ -52,6 +52,9 @@ module ADFixtures
     # No count is above 10, the number of them, so a table scores them.
     const _MANY_X = collect(range(-1.0, 1.0; length = 10))
     const _MANY_COUNTS = [3, 1, 6, 2, 0, 4, 1, 0, 9, 2]
+    # The means can be 0 with no count, and tiny with one.
+    const _SIZES = [0.0, 1.0e-300, 1.0, 0.5, 0.0, 2.0, 1.0e-300, 0.1, 4.0, 1.0]
+    const _SIZED_COUNTS = [0, 2, 6, 2, 0, 4, 12, 0, 19, 2]
     # Successes out of 12 trials.
     const _FEW = [1, 3, 5, 8]
     # Counts too large for one.
@@ -437,6 +440,47 @@ module ADFixtures
     function _counts_spread_only(θ, means, y)
         return logpdf(_joint(; mean = means, overdispersion = θ[1]), y)
     end
+    # With an overdispersion for each count as well.
+    _spreads(θ, x) = θ[3] .* exp.(θ[4] .* x)
+    function _each_by_mean(θ, x, y)
+        means = exp.(θ[1] .+ θ[2] .* x)
+        return logpdf(
+            _joint(; mean = means, overdispersion = _spreads(θ, x)), y
+        )
+    end
+    function _each_by_log_mean(θ, x, y)
+        log_mean = θ[1] .+ θ[2] .* x
+        return logpdf(_joint(; log_mean, dispersion = _spreads(θ, x)), y)
+    end
+    function _each_means_only(θ, x, spreads, y)
+        means = exp.(θ[1] .+ θ[2] .* x)
+        return logpdf(_joint(; mean = means, overdispersion = spreads), y)
+    end
+    function _each_spreads_only(θ, x, means, y)
+        spreads = exp.(θ[1] .+ θ[2] .* x)
+        return logpdf(_joint(; mean = means, dispersion = spreads), y)
+    end
+    # Means in proportion to `sizes`, which can be 0 or tiny.
+    function _poisson_by_mean(θ, sizes, y)
+        means = θ[1] .* sizes .+ θ[2] .* sizes .^ 2
+        laws = reparameterise(Poisson; mean = means, check_args = false)
+        return logpdf(product_distribution(laws), y)
+    end
+    function _counts_by_size(θ, sizes, y)
+        means = θ[1] .* sizes .+ θ[2] .* sizes .^ 2
+        return logpdf(_joint(; mean = means, overdispersion = θ[3]), y)
+    end
+    function _each_by_size(θ, sizes, y)
+        means = θ[1] .* sizes .+ θ[2] .* sizes .^ 2
+        spreads = θ[3] .* (1 .+ sizes)
+        return logpdf(_joint(; mean = means, overdispersion = spreads), y)
+    end
+    _poisson_one(θ, y) = logpdf(
+        reparameterise(Poisson; mean = θ[1], check_args = false), y
+    )
+    _poisson_loglik(θ, y) = loglikelihood(
+        reparameterise(Poisson; mean = θ[1], check_args = false), y
+    )
     function _poisson_counts(θ, x, y)
         laws = reparameterise(
             Poisson; log_mean = θ[1] .+ θ[2] .* x, check_args = false
@@ -878,6 +922,51 @@ module ADFixtures
                 [0.4], (Constant(exp.(_MANY_X)), Constant(_MANY_COUNTS)),
             ),
             (
+                "a spread for each count by mean", _each_by_mean,
+                [1.0, 0.3, 0.4, 0.4],
+                (Constant(_MANY_X), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "a spread for each count by log mean", _each_by_log_mean,
+                [1.0, 0.3, 2.5, 0.4],
+                (Constant(_MANY_X), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "a spread for each large count by mean", _each_by_mean,
+                [3.0, 0.3, 0.4, 0.4],
+                (Constant(_MANY_X), Constant(_LARGE_COUNTS)),
+            ),
+            (
+                "a spread for each large count by log mean", _each_by_log_mean,
+                [3.0, 0.3, 2.5, 0.4],
+                (Constant(_MANY_X), Constant(_LARGE_COUNTS)),
+            ),
+            (
+                "a spread for each count in a matrix", _each_by_mean,
+                [1.0, 0.3, 0.4, 0.4],
+                (
+                    Constant(reshape(_MANY_X, 5, 2)),
+                    Constant(reshape(_MANY_COUNTS, 5, 2)),
+                ),
+            ),
+            (
+                "a spread for each count, only the means fitted",
+                _each_means_only, [1.0, 0.3],
+                (
+                    Constant(_MANY_X),
+                    Constant([0.0; 1.0e-6; 5.0e-5; fill(0.4, 7)]),
+                    Constant(_LARGE_COUNTS),
+                ),
+            ),
+            (
+                "a spread for each count, only the spreads fitted",
+                _each_spreads_only, [1.0, 0.4],
+                (
+                    Constant(_MANY_X), Constant(exp.(_MANY_X)),
+                    Constant(_MANY_COUNTS),
+                ),
+            ),
+            (
                 "BetaBinomial loglik", _betabinom_loglik, [0.1, 0.3],
                 (Constant(_FEW),),
             ),
@@ -931,6 +1020,27 @@ module ADFixtures
             (
                 "many records with one probability", _records_one_chance,
                 [0.2, 0.4], (Constant(_TRIALS), Constant(_SUCCESSES)),
+            ),
+            (
+                "many Poisson counts by mean", _poisson_by_mean, [3.0, 0.4],
+                (Constant(_SIZES), Constant(_SIZED_COUNTS)),
+            ),
+            (
+                "many counts at means of 0 and near it", _counts_by_size,
+                [3.0, 0.4, 0.3], (Constant(_SIZES), Constant(_SIZED_COUNTS)),
+            ),
+            (
+                "a spread for each count at means of 0 and near it",
+                _each_by_size, [3.0, 0.4, 0.3],
+                (Constant(_SIZES), Constant(_SIZED_COUNTS)),
+            ),
+            (
+                "Poisson(mean) for one count", _poisson_one, [3.0],
+                (Constant(12),),
+            ),
+            (
+                "Poisson(mean) loglik", _poisson_loglik, [3.0],
+                (Constant(_MANY_COUNTS),),
             ),
             (
                 "many Poisson counts by log mean", _poisson_counts, [1.0, 0.3],

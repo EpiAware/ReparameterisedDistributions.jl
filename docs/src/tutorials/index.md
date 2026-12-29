@@ -74,6 +74,7 @@ logpdf(censored(empty; lower = 0.5), 0.5)
 | `NegativeBinomial` | `mean`, `var` | as above, given the variance |
 | `NegativeBinomial` | `log_mean`, and `overdispersion` or `dispersion` | as above, given the log of the mean |
 | `Poisson` | `log_mean` | the native mean is `exp(log_mean)` |
+| `Poisson` | `mean` | the mean is native, and can be 0 |
 | `BetaBinomial` | `probability`, `correlation`, `trials` | `alpha = s·probability`, `beta = s·(1−probability)`, with `s = (1−correlation)/correlation` |
 | `Normal` | `mean`, `sd` | both are native |
 | `Normal` | `mean`, `var` | as above, given the variance |
@@ -139,9 +140,10 @@ logpdf(product_distribution(laws), counts)
 
 The overdispersion here is one number, so all the counts share it and are scored together.
 Its gradient is then much faster than with one distribution for each count.
-This holds for `overdispersion` or `dispersion`, with `mean` or `log_mean`, and for a `Poisson` with `log_mean`.
+This holds for `overdispersion` or `dispersion`, with `mean` or `log_mean`, and for a `Poisson` with either.
+This is the quick way to score a series of counts, whether they share an overdispersion or have one each, given as an array.
 Use `log_mean` if the model has the log of the mean, as it is faster still.
-A parameter that is an array too, or an `sd` or `var`, gives the same answer as one distribution for each count, at its speed.
+Any other parameters, such as an `sd` or a `var`, give the same answer as one distribution for each count, at its speed.
 
 A `BetaBinomial` works the same way for successes out of trials.
 Give the probabilities and the trials as arrays, with one `correlation`.
@@ -165,7 +167,8 @@ seen = .!ismissing.(partly)
 logpdf(product_distribution(laws[seen]), Int.(partly[seen]))
 ```
 
-For an overdispersion that differs by group, build the array for each group and add up their log-densities.
+For an overdispersion that differs by group, such as by weekday, give each count the one of its group.
+With many counts in each group it is faster to build an array for each group and add up their log-densities.
 
 ## GLM likelihoods
 

@@ -8,7 +8,8 @@ module ReparameterisedDistributionsEnzymeExt
 using ReparameterisedDistributions: _at_invalid, _betabinom,
     _betabinom_grad, _check_laws,
     _solve_moment_equation,
-    _Data, _linear_predictor, _poisson_log, _poisson_log_grad, _negbin_log,
+    _constant, _Data, _linear_predictor, _poisson_log, _poisson_log_grad,
+    _poisson_mean, _poisson_mean_grad, _negbin_log,
     _negbin_log_grad, _negbin_mean, _negbin_mean_grad, _negbin_loglik,
     _negbin_loglik_grad, _normal_id,
     _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad, _inverse,
@@ -20,6 +21,7 @@ using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, FwdConfigWidth,
 EnzymeRules.inactive(::typeof(_solve_moment_equation), args...) = nothing
 EnzymeRules.inactive(::typeof(_at_invalid), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_laws), args...) = nothing
+EnzymeRules.inactive(::typeof(_constant), args...) = nothing
 
 # The GLM linear predictor `eta = X * beta .+ intercept .+ offset`, with `X`
 # wrapped as `_Data`. A sparse `X` is passed by reference, and Enzyme needs
@@ -180,6 +182,24 @@ for (f, fg) in (
     end
 end
 
+# Poisson counts, with a mean for each or one for all.
+const _OneOrMore = Union{_Number, _Numbers}
+function EnzymeRules.augmented_primal(
+        config::RevConfigWidth{1}, ::Const{typeof(_poisson_mean)}, ::Type,
+        y::Annotation{<:_OneOrMore}, mean::Annotation{<:_OneOrMore}
+    )
+    val, g = _poisson_mean_grad(y.val, mean.val)
+    return AugmentedReturn(_primal(config, val), nothing, g)
+end
+function EnzymeRules.reverse(
+        config::RevConfigWidth{1}, ::Const{typeof(_poisson_mean)}, dret, g,
+        y::Annotation{<:_OneOrMore}, mean::Annotation{<:_OneOrMore}
+    )
+    d = _adjoint(dret)
+    mean isa Annotation{<:_Numbers} && _accumulate!(config, mean, d, g)
+    return (_scalar(y, d, false), _scalar(mean, d, g))
+end
+
 # Two conversions that divide. Without a rule they are compiled into their
 # caller and can run before the check on the parameters, which gives a `NaN`
 # gradient at 0 or at an infinite value.
@@ -213,14 +233,15 @@ function EnzymeRules.reverse(
     return (_scalar(mean, d, grads[1]), _scalar(var, d, grads[2]))
 end
 
-# Many counts, by their log means or their means (src/counts.jl).
+# Many counts, by their log means or their means, with one overdispersion or one
+# each (src/counts.jl).
 for (f, fg) in (
         (_negbin_log, _negbin_log_grad), (_negbin_mean, _negbin_mean_grad),
     )
     @eval function EnzymeRules.augmented_primal(
             config::RevConfigWidth{1}, ::Const{typeof($f)}, ::Type,
             y::Annotation{<:_Numbers}, x::Annotation{<:_Numbers},
-            a::Annotation{<:_Number}
+            a::Annotation{<:_OneOrMore}
         )
         val, g, g_a = $fg(y.val, x.val, a.val)
         return AugmentedReturn(_primal(config, val), nothing, (g, g_a))
@@ -229,18 +250,18 @@ for (f, fg) in (
     @eval function EnzymeRules.reverse(
             config::RevConfigWidth{1}, ::Const{typeof($f)}, dret, tape,
             y::Annotation{<:_Numbers}, x::Annotation{<:_Numbers},
-            a::Annotation{<:_Number}
+            a::Annotation{<:_OneOrMore}
         )
         g, g_a = tape
         d = _adjoint(dret)
         _accumulate!(config, x, d, g)
+        a isa Annotation{<:_Numbers} && _accumulate!(config, a, d, g_a)
         return (nothing, nothing, _scalar(a, d, g_a))
     end
 end
 
 # Successes out of trials, with a probability for each count or one for all
 # (src/betabinom.jl).
-const _OneOrMore = Union{_Number, _Numbers}
 function EnzymeRules.augmented_primal(
         config::RevConfigWidth{1}, ::Const{typeof(_betabinom)}, ::Type,
         y::Annotation{<:_OneOrMore}, trials::Annotation{<:_OneOrMore},

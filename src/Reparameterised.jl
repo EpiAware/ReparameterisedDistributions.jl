@@ -82,7 +82,7 @@ ignored. The keywords can be in any order.
 A parameter can be an array, such as a vector of means. The result is then an
 array of distributions, one for each element, that share the parameters given as
 one number. `product_distribution` of it is the distribution of the whole array
-of observations. For counts with one overdispersion it scores them together,
+of observations. It scores counts by their mean and overdispersion together,
 which is faster than one at a time.
 
 A `BetaBinomial` takes `probability`, `correlation` and `trials`. In its native

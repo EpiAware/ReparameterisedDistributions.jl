@@ -36,10 +36,88 @@ end
                 @test sum(logpdf.(laws, y); init = 0.0) ≈ each rtol = 1.0e-10
             end
         end
-        laws = reparameterise(Poisson; log_mean = log.(means))
         each = sum(logpdf.(Poisson.(means), y); init = 0.0)
-        @test (@inferred logpdf(product_distribution(laws), y)) ≈ each
+        for laws in (
+                reparameterise(Poisson; log_mean = log.(means)),
+                reparameterise(Poisson; mean = means),
+            )
+            @test (@inferred logpdf(product_distribution(laws), y)) ≈ each
+            @test sum(logpdf.(laws, y); init = 0.0) ≈ each
+        end
     end
+end
+
+@testitem "many counts with a spread each" setup = [ManyCounts] begin
+    one(m, a) = reparameterise(NegativeBinomial; mean = m, overdispersion = a)
+    # Both sides of 1e-4, and too large for a short product.
+    spreads = [0.0, 1.0e-9, 9.0e-5, 1.1e-4, 0.3, 8.0, 5.0e3]
+    for n in (1, 42), large in (false, true)
+        means, y = means_and_counts(n, large)
+        as = [spreads[mod1(i, 7)] for i in 1:n]
+        each = sum(logpdf.(one.(means, as), y))
+        for m in ((; mean = means), (; log_mean = log.(means)))
+            laws = reparameterise(NegativeBinomial; m..., overdispersion = as)
+            value = @inferred logpdf(product_distribution(laws), y)
+            @test value ≈ each rtol = 1.0e-10
+            seen = as .> 0
+            y_seen, a_seen = y[seen], as[seen]
+            picked = product_distribution(laws[seen])
+            by_r = reparameterise(
+                NegativeBinomial; map(x -> x[seen], m)...,
+                dispersion = inv.(a_seen)
+            )
+            wanted = sum(
+                logpdf.(one.(means[seen], a_seen), y_seen); init = 0.0
+            )
+            @test logpdf(picked, y_seen) ≈ wanted rtol = 1.0e-10
+            @test logpdf(product_distribution(by_r), y_seen) ≈ wanted rtol =
+                1.0e-10
+            # The same number for each is the shared one.
+            same = map((as, 0.3)) do a
+                a = a isa Real ? a : fill(0.3, n)
+                laws = reparameterise(
+                    NegativeBinomial; m..., overdispersion = a
+                )
+                logpdf(product_distribution(laws), y)
+            end
+            @test same[1] ≈ same[2] rtol = 1.0e-10
+        end
+    end
+
+    # Impossible values, and a mean of 0.
+    y = [2, 0, 1]
+    laws(m, a) = reparameterise(
+        NegativeBinomial; mean = m, overdispersion = a, check_args = false
+    )
+    for bad in (-0.5, Inf, NaN)
+        @test_throws DomainError reparameterise(
+            NegativeBinomial; mean = [3.0, 1.0, 2.0],
+            overdispersion = [0.5, bad, 0.1]
+        )
+        d = product_distribution(laws([3.0, 1.0, 2.0], [0.5, bad, 0.1]))
+        @test logpdf(d, y) == -Inf
+        d = product_distribution(laws([3.0, bad, 2.0], [0.5, 0.2, 0.1]))
+        @test logpdf(d, y) == -Inf
+    end
+    edge = laws([3.0, 0.0, 2.0], [0.5, 0.2, 0.0])
+    d = product_distribution(edge)
+    @test logpdf(d, y) ≈ sum(logpdf.(edge, y))
+    @test isfinite(logpdf(d, y))
+    @test logpdf(d, [2, 1, 1]) == logpdf(d, [2, 0, 1.5]) == -Inf
+
+    # Very large means and counts.
+    for (m, a, k) in ((1.0e17, 0.3, 10^17), (5.0e7, 1.0e-3, 5 * 10^7))
+        d = product_distribution(laws([m, 2.0], [a, 0.1]))
+        @test logpdf(d, [k, 1]) ≈
+            logpdf(one(m, a), k) + logpdf(one(2.0, 0.1), 1)
+    end
+
+    # In single precision.
+    means, y = means_and_counts(40, true)
+    as = repeat([0.3, 1.0e-3], 20)
+    score(T) = logpdf(product_distribution(laws(T.(means), T.(as))), y)
+    @test score(Float32) isa Float32
+    @test score(Float32) ≈ score(Float64) rtol = 1.0e-4
 end
 
 # A method of Distributions that was the more specific one would give the same
@@ -49,7 +127,23 @@ end
     in_turn = which(_joint_logpdf, Tuple{Any, Any, Vararg})
     for shape in ((4,), (2, 2)), laws in [
                 same_laws(fill(3.0, shape), 0.5);
-                [reparameterise(Poisson; log_mean = fill(1.0, shape))]
+                [
+                    reparameterise(NegativeBinomial; m..., spread...)
+                    for m in (
+                        (; mean = fill(3.0, shape)),
+                        (; log_mean = fill(1.0, shape)),
+                    )
+                    for spread in (
+                        (; overdispersion = fill(0.5, shape)),
+                        (; dispersion = fill(2.0, shape)),
+                    )
+                ];
+                [
+                    reparameterise(Poisson; m...) for m in (
+                        (; log_mean = fill(1.0, shape)),
+                        (; mean = fill(3.0, shape)),
+                    )
+                ];
             ]
         d, y = product_distribution(laws), ones(Int, shape)
         for f in (logpdf, Distributions._logpdf)
@@ -155,10 +249,18 @@ end
         @test logpdf(product_distribution(laws), [2, 0]) == -Inf
     end
 
+    for bad in (-1.0, Inf, NaN)
+        @test_throws DomainError reparameterise(Poisson; mean = [1.0, bad])
+        laws = reparameterise(Poisson; mean = [1.0, bad], check_args = false)
+        @test logpdf(product_distribution(laws), [2, 0]) == -Inf
+        @test logpdf(laws[2], 0) == -Inf
+    end
+
     # Counts that are not counts, and a count at a mean of 0.
     for laws in (
             same_laws([3.0, 0.0, 2.0], 0.5)...,
             reparameterise(Poisson; log_mean = [1.0, -Inf, 0.5]),
+            reparameterise(Poisson; mean = [3.0, 0.0, 2.0]),
         )
         d = product_distribution(laws)
         @test logpdf(d, y) ≈ sum(logpdf.(laws, y))
@@ -203,6 +305,20 @@ end
     d = reparameterise(Poisson; log_mean = 1.2)
     @test native(d) == Poisson(exp(1.2))
     @test logpdf(d, 4) ≈ logpdf(Poisson(exp(1.2)), 4)
+end
+
+@testitem "a Poisson by its mean" begin
+    using ReparameterisedDistributions, Distributions
+    for m in (0.0, 1.0e-310, 0.3, 7.0, 1.0e6), y in (0, 3, 40)
+        d = reparameterise(Poisson; mean = m)
+        by_mean = product_distribution(reparameterise(Poisson; mean = [m, 2.0]))
+        for f in (logpdf, cdf, logccdf)
+            @test f(d, y) ≈ f(Poisson(m), y) rtol = 1.0e-10
+        end
+        @test loglikelihood(d, [y, 0]) ≈ loglikelihood(Poisson(m), [y, 0])
+        @test logpdf(by_mean, [y, 1]) ≈ logpdf(d, y) + logpdf(Poisson(2.0), 1)
+        @test mean(d) == var(d) == m
+    end
 end
 
 @testitem "many counts in Float32" setup = [ManyCounts] begin
@@ -292,6 +408,27 @@ end
                 @test [g_a; g] ≈ want rtol = 1.0e-7
                 @test ForwardDiff.gradient(f, [a; x]) ≈ want rtol = 1.0e-7
             end
+        end
+        # An overdispersion for each count.
+        spreads = (0.3, 1.01e-4, 9.0e-5, 1.0e-9, 8.0, 5.0e3)
+        as = [spreads[mod1(i, 6)] for i in 1:n]
+        true_grad = ForwardDiff.gradient([big.(as); big.(means)]) do p
+            sum(i -> exact(p[n + i], y[i], p[i]), 1:n)
+        end
+        true_log = [true_grad[1:n]; means .* true_grad[(n + 1):end]]
+        for (f, f_grad, x, want) in (
+                (_negbin_mean, _negbin_mean_grad, means, true_grad),
+                (_negbin_log, _negbin_log_grad, log.(means), true_log),
+            )
+            value, g, g_a = f_grad(y, x, as)
+            @test value ≈ f(y, x, as)
+            @test [g_a; g] ≈ want rtol = 1.0e-7
+            @test ForwardDiff.gradient(
+                p -> f(y, p[(n + 1):end], p[1:n]), [as; x]
+            ) ≈ want rtol = 1.0e-7
+            zeros_a = last(f_grad(y, x, zero(as)))
+            @test sum(zeros_a) ≈ last(f_grad(y, x, 0.0))
+            @test ForwardDiff.gradient(a -> f(y, x, a), zero(as)) ≈ zeros_a
         end
         # At a = 0 the derivative by it is the limit from above.
         near = _negbin_mean_grad(y, means, 1.0e-12)

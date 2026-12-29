@@ -9,7 +9,7 @@ module ReparameterisedDistributionsChainRulesCoreExt
 
 using ChainRulesCore: ChainRulesCore, NoTangent, unthunk
 using ReparameterisedDistributions: _betabinom, _betabinom_grad,
-    _poisson_log, _poisson_log_grad,
+    _poisson_log, _poisson_log_grad, _poisson_mean, _poisson_mean_grad,
     _negbin_log, _negbin_log_grad, _negbin_mean, _negbin_mean_grad,
     _negbin_loglik, _negbin_loglik_grad,
     _normal_id, _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad
@@ -23,17 +23,25 @@ function ChainRulesCore.rrule(
     return val, pullback
 end
 
+function ChainRulesCore.rrule(
+        ::typeof(_poisson_mean), y, mean::Union{Real, AbstractVector{<:Real}}
+    )
+    val, g = _poisson_mean_grad(y, mean)
+    pullback(dl) = (NoTangent(), NoTangent(), unthunk(dl) .* g)
+    return val, pullback
+end
+
 for (f, fg) in (
         (_negbin_log, _negbin_log_grad), (_negbin_mean, _negbin_mean_grad),
     )
     @eval function ChainRulesCore.rrule(
             ::typeof($f), y::AbstractVector{<:Real},
-            x::AbstractVector{<:Real}, a::Real
+            x::AbstractVector{<:Real}, a::Union{Real, AbstractVector{<:Real}}
         )
         val, g, g_a = $fg(y, x, a)
         function pullback(dl)
             d = unthunk(dl)
-            return NoTangent(), NoTangent(), d .* g, d * g_a
+            return NoTangent(), NoTangent(), d .* g, d .* g_a
         end
         return val, pullback
     end

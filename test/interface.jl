@@ -79,6 +79,7 @@ end
             ),
         ),
         (Poisson, (:log_mean,), (-1.0,), ((Inf,), (800.0,))),
+        (Poisson, (:mean,), (3.0,), ((-1.0,), (Inf,))),
         (NegativeBinomial, (:mean, :sd), (8.0, 5.0), ((8.0, 2.0), (8.0, -5.0))),
         (
             NegativeBinomial, (:mean, :var), (8.0, 25.0),
@@ -107,7 +108,7 @@ end
 
     # Guard the guard: one case per registered pair, so a family added
     # without a case here fails this count rather than going unchecked.
-    @test length(cases) == 26
+    @test length(cases) == 27
 
     for (D, names, vals, invalid) in cases
         test_reparameterisation(D, names, vals; invalid = invalid)

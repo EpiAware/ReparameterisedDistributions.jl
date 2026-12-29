@@ -70,6 +70,12 @@ end
 const _SMALL_COUNT_TERMS = ntuple(
     i -> i == 1 ? 0.0 : (i - 1) * log(i - 1) - (i - 1) - loggamma(i), 10
 )
+# log(y!), which is looked up for a count below 256.
+const _LOG_FACTORIALS = [loggamma(i) for i in 1.0:256.0]
+function _log_factorial(y)
+    y < 256 && return @inbounds _LOG_FACTORIALS[Int(y) + 1]
+    return loggamma(float(y) + 1)
+end
 function _count_term(y)
     y < 10 && return @inbounds _SMALL_COUNT_TERMS[Int(y) + 1]
     return -log(2pi * y) / 2 - _stirling_error(inv(float(y)))
@@ -82,6 +88,23 @@ function _dispersion_term(y, a, start)
     return oftype(t, rest)
 end
 
+# The slope 1 / mean of log(mean), no larger than leaves it finite when it is
+# multiplied by a count. The mean is below 1e-300 where that matters.
+_largest_slope(x) = floatmax(typeof(primal(x))) / 100_000_000
+_smallest_mean(x) = inv(_largest_slope(x))
+_is_tiny(mean) = primal(mean) < _smallest_mean(mean)
+function _inverse_mean(mean)
+    return _is_tiny(mean) ? oftype(mean, _largest_slope(mean)) : inv(mean)
+end
+# log(mean) with that slope. The rare case is apart, so that the other inlines.
+# `_constant` has no derivative on any backend.
+@inline _log_mean_of(mean) = _is_tiny(mean) ? _log_tiny(mean) : log(mean)
+@noinline function _log_tiny(mean)
+    at = _constant(mean)
+    return log(at) + (mean - at) * _inverse_mean(at)
+end
+_constant(x) = primal(x)
+
 # The log-density of the count `y` given the mean, the overdispersion `a` and
 # `_stirling_error(a)`.
 function _negbin_logpdf(y, mean, a, start)
@@ -89,6 +112,12 @@ function _negbin_logpdf(y, mean, a, start)
     iszero(y) && return -mean * _log1p_ratio(m)
     # ForwardDiff compares derivatives too, so test the value alone.
     primal(mean) > 0 || return oftype(m, -Inf)
+    if _is_tiny(mean)
+        # So close to 0 the log-density is linear in log(mean).
+        low = _smallest_mean(mean)
+        return _negbin_logpdf(y, oftype(mean, low), a, start) +
+            y * (_log_mean_of(mean) - log(low))
+    end
     t = a * y
     diff = y - mean
     v = a * diff / (1 + m)
@@ -296,7 +325,7 @@ end
 function _far_from_poisson(largest, mean, a)
     m, k = primal(mean), primal(a)
     min_a, max_count = eps(typeof(k)) < 1.0e-10 ? (1.0e-4, 1.0e6) : (0.1, 100.0)
-    return k >= min_a && largest <= max_count && 0 < m < 1.0e15
+    return k >= min_a && largest <= max_count && !_is_tiny(m) && m < 1.0e15
 end
 
 # What the counts share.
@@ -310,7 +339,7 @@ end
 
 function _negbin_logpdf_gamma(y, (; r, start, zeros, each))
     iszero(y) && return zeros
-    return loggamma(y + r) - start - loggamma(float(y) + 1) +
+    return loggamma(y + r) - start - _log_factorial(y) +
         zeros + y * each
 end
 
@@ -363,7 +392,8 @@ function _negbin_loglik_grad(y, mean, a)
     slope, by_mean, by_a = _stirling_error_slope(a), zero(T), zero(T)
     for yi in y
         by_eta, d_a = _negbin_log_slopes(yi, log(mean), a, slope)
-        by_mean += iszero(yi) ? -inv(1 + a * mean) : by_eta / mean
+        by_mean += iszero(yi) ? -inv(1 + a * mean) :
+            by_eta * _inverse_mean(mean)
         by_a += d_a
     end
     return val, T(by_mean), T(by_a)
@@ -400,6 +430,37 @@ for (f, Y) in ((:logpdf, :Real), (:loglikelihood, :(AbstractArray{<:Real})))
 end
 
 pdf(d::_NegBinWrapper, y::Real) = exp(logpdf(d, y))
+
+# A Poisson by its mean, for one count or several, as
+# y * log(mean) - mean - log(y!).
+function _poisson_mean(y, mean::Real)
+    T = _negbin_type(mean, one(mean), eltype(y))
+    (_nonnegative(mean) && all(_is_count, y)) || return convert(T, -Inf)
+    n = sum(y; init = 0)
+    iszero(n) && return convert(T, -length(y) * mean)
+    primal(mean) > 0 || return convert(T, -Inf)
+    total = convert(T, n * _log_mean_of(mean) - length(y) * mean)
+    for yi in y
+        total -= oftype(total, _log_factorial(yi))
+    end
+    return total
+end
+function _poisson_mean_grad(y, mean::Real)
+    val = _poisson_mean(y, mean)
+    isfinite(val) || return val, zero(val)
+    n = sum(y; init = 0)
+    from_counts = iszero(n) ? zero(mean) : n * _inverse_mean(mean)
+    return val, oftype(val, from_counts - length(y))
+end
+const _PoissonByMean = Reparameterised{Poisson, (:mean,)}
+for (f, Y) in ((:logpdf, :Real), (:loglikelihood, :(AbstractArray{<:Real})))
+    @eval function $f(d::_PoissonByMean, y::$Y)
+        return _one_step(d.vals) do (mean,)
+            return _poisson_mean(y, mean)
+        end
+    end
+end
+pdf(d::_PoissonByMean, y::Real) = exp(logpdf(d, y))
 
 # The distribution functions, from whichever tail is smaller. Between counts
 # they are those of the count below. Invalid parameters give 0, or -Inf for a

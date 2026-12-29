@@ -1,4 +1,5 @@
-# Many counts with a mean each and one overdispersion `a`, or Poisson counts.
+# Many counts with a mean each, and one overdispersion `a` or one each, or
+# Poisson counts.
 
 # --- The array of laws -------------------------------------------------------
 
@@ -103,36 +104,48 @@ function _each_logpdf(
     end
     return total
 end
-@inline _joint_logpdf(::_LawsWith{Poisson}, y, eta::AbstractArray) =
-    _poisson_log(y, vec(eta))
 @inline function _joint_logpdf(
-        ::_LawsWith{NegativeBinomial, (:mean, :overdispersion)}, y,
-        means::AbstractArray, a::Real
+        ::_LawsWith{Poisson, (:log_mean,)}, y, eta::AbstractArray
     )
-    return _negbin_mean(y, vec(means), a)
+    return _poisson_log(y, vec(eta))
 end
 @inline function _joint_logpdf(
-        ::_LawsWith{NegativeBinomial, (:dispersion, :mean)}, y, r::Real,
+        ::_LawsWith{Poisson, (:mean,)}, y, means::AbstractArray
+    )
+    return _poisson_mean(y, vec(means))
+end
+# The spread is one number or an array of them.
+const _OneOrEach = Union{Real, AbstractArray{<:Real}}
+_flat(x::Real) = x
+_flat(x::AbstractArray) = vec(x)
+@inline function _joint_logpdf(
+        ::_LawsWith{NegativeBinomial, (:mean, :overdispersion)}, y,
+        means::AbstractArray, a::_OneOrEach
+    )
+    return _negbin_mean(y, vec(means), _flat(a))
+end
+@inline function _joint_logpdf(
+        ::_LawsWith{NegativeBinomial, (:dispersion, :mean)}, y, r::_OneOrEach,
         means::AbstractArray
     )
-    return _negbin_mean(y, vec(means), _shared_overdispersion(float(r)))
+    return _negbin_mean(y, vec(means), _from_dispersion.(_flat(r)))
 end
 @inline function _joint_logpdf(
         ::_LawsWith{NegativeBinomial, (:log_mean, :overdispersion)}, y,
-        eta::AbstractArray, a::Real
+        eta::AbstractArray, a::_OneOrEach
     )
-    return _negbin_log(y, vec(eta), a)
+    return _negbin_log(y, vec(eta), _flat(a))
 end
 @inline function _joint_logpdf(
-        ::_LawsWith{NegativeBinomial, (:dispersion, :log_mean)}, y, r::Real,
-        eta::AbstractArray
+        ::_LawsWith{NegativeBinomial, (:dispersion, :log_mean)}, y,
+        r::_OneOrEach, eta::AbstractArray
     )
-    return _negbin_log(y, vec(eta), _shared_overdispersion(float(r)))
+    return _negbin_log(y, vec(eta), _from_dispersion.(_flat(r)))
 end
 # Checked first, as the derivative at 0 would be `NaN`. -1 is not valid either.
 # One step for ReverseDiff, so that a replayed tape checks again.
-@inline function _shared_overdispersion(r)
-    return _one_step((r,)) do (r,)
+@inline function _from_dispersion(r)
+    return _one_step((float(r),)) do (r,)
         return _positive(r) ? _inverse(r) : -one(r)
     end
 end
@@ -177,12 +190,33 @@ _mean_of(::typeof(identity), x) = x
 _mean_of(::typeof(log), x) = exp(x)
 # y * (log(mean) - l), which is 0 at a count of 0.
 function _rate(::typeof(identity), y, x, l)
-    return iszero(y) ? zero(x * l) : y * (log(x) - l)
+    return iszero(y) ? zero(x * l) : y * (_log_mean_of(x) - l)
 end
 _rate(::typeof(log), y, x, l) = _y_eta(y, x - l)
 # A mean whose product with `a` could overflow.
 _is_extreme(::typeof(identity), x) = primal(x) > 1.0e15
 _is_extreme(::typeof(log), x) = primal(x) > 34
+
+# Poisson counts with a mean each (see `_poisson_mean` in negbin.jl).
+function _poisson_mean(y, means::AbstractVector)
+    total = zero(_neg_inf(y, means))
+    _valid_counts(identity, y, means) || return _neg_inf(y, means)
+    for i in eachindex(y, means)
+        m = means[i]
+        total += _rate(identity, y[i], m, zero(m)) - m -
+            oftype(total, _log_factorial(y[i]))
+    end
+    return isfinite(primal(total)) ? total : _neg_inf(y, means)
+end
+function _poisson_mean_grad(y, means::AbstractVector)
+    total = _poisson_mean(y, means)
+    g = zeros(typeof(total), length(means))
+    isfinite(total) || return total, g
+    for (k, i) in enumerate(eachindex(y, means))
+        g[k] = _slope(identity, y[i], means[i], one(eltype(g)))
+    end
+    return total, g
+end
 
 # One count by the saddle-point form, which holds everywhere.
 function _saddle(::typeof(identity), y, x, a, start, ::Type{T}) where {T}
@@ -197,7 +231,7 @@ function _saddle_slopes(::typeof(log), y, x, a, start_slope)
 end
 function _saddle_slopes(::typeof(identity), y, x, a, start_slope)
     by_eta, by_a = _negbin_log_slopes(y, log(x), a, start_slope)
-    return iszero(y) ? -inv(1 + a * x) : by_eta / x, by_a
+    return iszero(y) ? -inv(1 + a * x) : by_eta * _inverse_mean(x), by_a
 end
 
 # A count and its mean, in one pass. No mean is `NaN` or infinite, and a mean of
@@ -237,6 +271,29 @@ function _has_table(largest, n, ::Type{T}) where {T}
     return largest <= n && (eps(T) < 1.0e-10 || largest <= 20)
 end
 
+# log1p(u), log1p(u) / u, and (u - log1p(u)) / u^2, at u >= 0.
+@inline function _log1p_parts(u)
+    l = log1p(u)
+    return l, u > 0.02 ? l / u : _log1p_ratio(u)
+end
+@inline _log1p_loss(u, l) = u < 0.1 ? _log1p_loss_ratio(u) : (u - l) / u^2
+
+# One count, given log(Γ(y + 1/a) a^y / (Γ(1/a) y!)) as `rise`.
+@inline function _from_rise(link::L, rise, y, x, a) where {L}
+    m = _mean_of(link, x)
+    l, ratio = _log1p_parts(a * m)
+    return rise - m * ratio + _rate(link, y, x, l)
+end
+# With its derivatives by `x` and `a`, given the one of `rise`.
+@inline function _from_rise_slopes(link::L, rise, slope, y, x, a) where {L}
+    m = _mean_of(link, x)
+    u = a * m
+    l, ratio = _log1p_parts(u)
+    s = inv(1 + u)
+    return rise - m * ratio + _rate(link, y, x, l), _slope(link, y, m, s),
+        slope + m * ((m - y) * s - m * _log1p_loss(u, l))
+end
+
 # The log-density, from the table, or by the usual formula away from a Poisson
 # and the saddle-point form next to one. In the usual formula the terms in `a`
 # alone are worked out once.
@@ -252,10 +309,7 @@ function _negbin_sum(link::L, y, x, par) where {L}
                 total += _saddle(link, y[i], x[i], a, start, T)
                 continue
             end
-            m = _mean_of(link, x[i])
-            u = a * m
-            total += table[Int(y[i]) + 1] - m * _log1p_ratio(u) +
-                _rate(link, y[i], x[i], log1p(u))
+            total += _from_rise(link, table[Int(y[i]) + 1], y[i], x[i], a)
         end
     elseif _far_from_poisson(largest, one(a), a)
         r, log_a = inv(a), log(a)
@@ -267,7 +321,7 @@ function _negbin_sum(link::L, y, x, par) where {L}
             end
             l = log1p(a * _mean_of(link, x[i]))
             log_p = loggamma(y[i] + r) - start_gamma -
-                loggamma(float(y[i]) + 1) - r * l +
+                _log_factorial(y[i]) - r * l +
                 _rate(link, y[i], x[i], l - log_a)
             total += convert(T, log_p)
         end
@@ -298,14 +352,12 @@ function _negbin_sum_grad(link::L, y, x, par) where {L}
                 g_a += d_a
                 continue
             end
-            m = _mean_of(link, x[i])
-            u = a * m
-            s, l = inv(1 + u), log1p(u)
-            total += table[Int(y[i]) + 1] - m * _log1p_ratio(u) +
-                _rate(link, y[i], x[i], l)
-            g[k] = _slope(link, y[i], m, s)
-            loss = u < 0.1 ? _log1p_loss_ratio(u) : (u - l) / u^2
-            g_a += slopes[Int(y[i]) + 1] + m * ((m - y[i]) * s - m * loss)
+            at = Int(y[i]) + 1
+            log_p, g[k], d_a = _from_rise_slopes(
+                link, table[at], slopes[at], y[i], x[i], a
+            )
+            total += log_p
+            g_a += d_a
         end
     elseif _far_from_poisson(largest, one(a), a)
         r, log_a = inv(a), log(a)
@@ -320,13 +372,14 @@ function _negbin_sum_grad(link::L, y, x, par) where {L}
             m = _mean_of(link, x[i])
             u = a * m
             s, l = inv(1 + u), log1p(u)
-            log_p = loggamma(y[i] + r) - start_gamma -
-                loggamma(float(y[i]) + 1) - r * l +
+            log_gamma, digamma_z = _gamma_pair(y[i] + r)
+            log_p = log_gamma - start_gamma -
+                _log_factorial(y[i]) - r * l +
                 _rate(link, y[i], x[i], l - log_a)
             total += convert(T, log_p)
             g[k] = _slope(link, y[i], m, s)
             g_a += r * (y[i] - m) * s -
-                r^2 * (digamma(y[i] + r) - digamma_r - l)
+                r^2 * (digamma_z - digamma_r - l)
         end
     else
         for (k, i) in enumerate(eachindex(y, x))
@@ -339,10 +392,99 @@ function _negbin_sum_grad(link::L, y, x, par) where {L}
     return total, g, g_a
 end
 
+# With an overdispersion for each count there is no table. A count below 10 has
+# `rise` as a short product, which divides by nothing that can be 0.
+function _rise(y, a)
+    up, down = one(a), 1
+    for k in 1:Int(y)
+        up *= 1 + a * (k - 1)
+        down *= k
+    end
+    return log(up / down)
+end
+function _rise_slope(y, a)
+    slope = zero(a)
+    for k in 1:(Int(y) - 1)
+        slope += k / (1 + a * k)
+    end
+    return slope
+end
+
+# A larger count, or one whose product could overflow, takes the usual formula
+# away from the Poisson. Its derivatives by `x` and `a` share a log with it.
+_is_small(y, a) = y < 10 && primal(a) * y <= 1.0e4
+function _usual_slopes(link::L, y, m, a) where {L}
+    (; r, start, zeros, each) = _gamma_terms(m, a)
+    s, k = inv(1 + a * m), oftype(a, y)
+    log_gamma, digamma_z = _gamma_pair(k + r)
+    by_a = r * ((k - m) * s - zeros - r * (digamma_z - digamma(r)))
+    return log_gamma - start - oftype(a, _log_factorial(y)) + zeros + k * each,
+        _slope(link, y, m, s), by_a
+end
+# loggamma(z) and digamma(z), by Stirling's formula from 10 up.
+function _gamma_pair(z)
+    z < 10 && return loggamma(z), digamma(z)
+    l, w = log(z), inv(z)
+    return (z - one(z) / 2) * l - z + oftype(z, log(2pi) / 2) +
+        _stirling_error(w), l - w / 2 - w^2 * _stirling_error_slope(w)
+end
+
+_valid_spreads(y, as) = length(as) == length(y) && all(_nonnegative, as)
+
+function _saddle_and_slopes(link::L, y, x, a, ::Type{T}) where {L, T}
+    log_p = _saddle(link, y, x, a, _stirling_error(a), T)
+    return log_p, _saddle_slopes(link, y, x, a, _stirling_error_slope(a))...
+end
+
+function _negbin_sum(link::L, y, x, as::AbstractVector) where {L}
+    T = _negbin_type(one(eltype(x)), one(eltype(as)), eltype(y))
+    (_valid_spreads(y, as) && _valid_counts(link, y, x)) ||
+        return convert(T, -Inf)
+    total = zero(T)
+    for i in eachindex(y, x, as)
+        a, m = convert(T, as[i]), _mean_of(link, x[i])
+        total += if _is_extreme(link, x[i])
+            _saddle(link, y[i], x[i], a, _stirling_error(a), T)
+        elseif _is_small(y[i], a)
+            convert(T, _from_rise(link, _rise(y[i], a), y[i], x[i], a))
+        elseif _far_from_poisson(y[i], m, a)
+            convert(T, _negbin_logpdf_gamma(y[i], _gamma_terms(m, a)))
+        else
+            _saddle(link, y[i], x[i], a, _stirling_error(a), T)
+        end
+    end
+    return isfinite(primal(total)) ? total : convert(T, -Inf)
+end
+function _negbin_sum_grad(link::L, y, x, as::AbstractVector) where {L}
+    T = _negbin_type(one(eltype(x)), one(eltype(as)), eltype(y))
+    g, g_a, total = zeros(T, length(x)), zeros(T, length(as)), zero(T)
+    (_valid_spreads(y, as) && _valid_counts(link, y, x)) ||
+        return convert(T, -Inf), g, g_a
+    for (k, i) in enumerate(eachindex(y, x, as))
+        a, m = convert(T, as[i]), convert(T, _mean_of(link, x[i]))
+        log_p, g[k], g_a[k] = if _is_extreme(link, x[i])
+            _saddle_and_slopes(link, y[i], x[i], a, T)
+        elseif _is_small(y[i], a)
+            _from_rise_slopes(
+                link, _rise(y[i], a), _rise_slope(y[i], a), y[i], x[i], a
+            )
+        elseif _far_from_poisson(y[i], m, a)
+            _usual_slopes(link, y[i], m, a)
+        else
+            _saddle_and_slopes(link, y[i], x[i], a, T)
+        end
+        total += convert(T, log_p)
+    end
+    isfinite(total) || return convert(T, -Inf), zero(g), zero(g_a)
+    return total, g, g_a
+end
+
 # The derivative of one count by its log mean, and by its mean `m`, given
 # s = 1 / (1 + a * m).
 _slope(::typeof(log), y, m, s) = (y - m) * s
-_slope(::typeof(identity), y, m, s) = iszero(y) ? -s : (y / m - 1) * s
+function _slope(::typeof(identity), y, m, s)
+    return iszero(y) ? -s : (y * _inverse_mean(m) - 1) * s
+end
 
 # The two that the reverse rules are for.
 _negbin_log(y, eta, a) = _negbin_sum(log, y, eta, a)
