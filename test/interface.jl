@@ -70,6 +70,14 @@ end
             NegativeBinomial, (:dispersion, :log_mean), (2.0, -1.0),
             ((-2.0, 1.0), (2.0, NaN)),
         ),
+        (
+            BetaBinomial, (:correlation, :probability, :trials),
+            (0.1, 0.3, 10),
+            (
+                (1.0, 0.3, 10), (-0.1, 0.3, 10), (0.1, 1.2, 10),
+                (0.1, 0.3, 2.5), (0.1, NaN, 10),
+            ),
+        ),
         (Poisson, (:log_mean,), (-1.0,), ((Inf,), (800.0,))),
         (NegativeBinomial, (:mean, :sd), (8.0, 5.0), ((8.0, 2.0), (8.0, -5.0))),
         (
@@ -99,7 +107,7 @@ end
 
     # Guard the guard: one case per registered pair, so a family added
     # without a case here fails this count rather than going unchecked.
-    @test length(cases) == 25
+    @test length(cases) == 26
 
     for (D, names, vals, invalid) in cases
         test_reparameterisation(D, names, vals; invalid = invalid)

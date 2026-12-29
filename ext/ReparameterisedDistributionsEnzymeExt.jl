@@ -5,7 +5,8 @@
 # gradient goes silently wrong.
 module ReparameterisedDistributionsEnzymeExt
 
-using ReparameterisedDistributions: _at_invalid, _check_laws,
+using ReparameterisedDistributions: _at_invalid, _betabinom,
+    _betabinom_grad, _check_laws,
     _solve_moment_equation,
     _Data, _linear_predictor, _poisson_log, _poisson_log_grad, _negbin_log,
     _negbin_log_grad, _negbin_mean, _negbin_mean_grad, _negbin_loglik,
@@ -235,6 +236,31 @@ for (f, fg) in (
         _accumulate!(config, x, d, g)
         return (nothing, nothing, _scalar(a, d, g_a))
     end
+end
+
+# Successes out of trials, with a probability for each count or one for all
+# (src/betabinom.jl).
+const _OneOrMore = Union{_Number, _Numbers}
+function EnzymeRules.augmented_primal(
+        config::RevConfigWidth{1}, ::Const{typeof(_betabinom)}, ::Type,
+        y::Annotation{<:_OneOrMore}, trials::Annotation{<:_OneOrMore},
+        p::Annotation{<:_OneOrMore}, c::Annotation{<:_Number}
+    )
+    val, g, g_c = _betabinom_grad(y.val, trials.val, p.val, c.val)
+    return AugmentedReturn(_primal(config, val), nothing, (g, g_c))
+end
+function EnzymeRules.reverse(
+        config::RevConfigWidth{1}, ::Const{typeof(_betabinom)}, dret, tape,
+        y::Annotation{<:_OneOrMore}, trials::Annotation{<:_OneOrMore},
+        p::Annotation{<:_OneOrMore}, c::Annotation{<:_Number}
+    )
+    g, g_c = tape
+    d = _adjoint(dret)
+    p isa Annotation{<:_Numbers} && _accumulate!(config, p, d, g)
+    return (
+        _scalar(y, d, false), _scalar(trials, d, false), _scalar(p, d, g),
+        _scalar(c, d, g_c),
+    )
 end
 
 function EnzymeRules.augmented_primal(

@@ -20,23 +20,37 @@ conversion is resolved at compile time.
 """
 struct Reparameterised{
         D, names, N, T <: Real, F <: VariateForm,
-        S <: ValueSupport,
+        S <: ValueSupport, V <: NTuple{N, Real},
     } <: AbstractReparameterisedDistribution{F, S}
     "The alternative parameter values, in registered `names` order."
-    vals::NTuple{N, T}
+    vals::V
 end
 
 # Build the wrapper, taking the variate form and value support from the family
 # being wrapped so a discrete family (a NegativeBinomial by mean and
 # overdispersion, say) does not silently become continuous.
-function _reparameterised(
+# Inlined, as Enzyme in reverse mode crashes on a call that returns the wrapper.
+@inline function _reparameterised(
         ::Type{D}, names::Tuple{Vararg{Symbol}},
         vals::Tuple{Vararg{Real}}
     ) where {D}
-    F = Distributions.variate_form(D)
-    S = Distributions.value_support(D)
-    return Reparameterised{D, names, length(vals), eltype(vals), F, S}(vals)
+    kept = _stored(D, Val(names), vals)
+    return _wrapper_type(D, Val(names), eltype(vals), typeof(kept))(kept)
 end
+@inline function _wrapper_type(
+        ::Type{D}, ::Val{names}, ::Type{T}, ::Type{V}
+    ) where {D, names, T, V}
+    F, S = Distributions.variate_form(D), Distributions.value_support(D)
+    return Reparameterised{D, names, length(names), T, F, S, V}
+end
+
+# The parameters are numbers of one type `T`, except that a whole number, such
+# as the trials of a `BetaBinomial`, is stored as an `Int`. `_vals` gives them
+# all as one type again, as the methods for any family take them.
+_stored(::Type, ::Val, vals) = vals
+_vals(d::Reparameterised) = promote(d.vals...)
+# One type of float. Promoted first, as a whole number does not widen a Float32.
+_floats(vals) = map(float, promote(vals...))
 
 @doc raw"""
 
@@ -235,7 +249,7 @@ function _build(
         )
     )
     sorted, cvals = _canonical(Val(names), vals)
-    pvals = promote(map(float, cvals)...)
+    pvals = _floats(cvals)
     d = _reparameterised(D, _names_in(sorted), pvals)
     check_args && _check_args(D, sorted, map(primal, pvals))
     return d
@@ -368,7 +382,7 @@ function _valid(::Type{D}, names::Val, vals) where {D}
     return valid_moments(D, names, map(primal, vals))::Bool
 end
 function _valid(d::Reparameterised{D, names}) where {D, names}
-    return _valid(D, Val(names), d.vals)
+    return _valid(D, Val(names), _vals(d))
 end
 
 # Whether these are a mean and a spread of 0, which make a positive family a
@@ -385,7 +399,7 @@ function _is_zero(
     return all(tiny, map(primal, vals)) && !_valid(D, names, vals)
 end
 function _is_zero(d::Reparameterised{D, names}) where {D, names}
-    return _is_zero(D, Val(names), d.vals)
+    return _is_zero(D, Val(names), _vals(d))
 end
 
 # Force the native conversion through the family's own argument checks once,
@@ -432,7 +446,7 @@ function native(d::Reparameterised{D, names}) where {D, names}
                 "invalid $(collect(names)) for $(D)"
         )
     )
-    return to_native(D, Val(names), d.vals)
+    return to_native(D, Val(names), _vals(d))
 end
 
 # Reached only for a family and names with no `to_native` method of their own.
@@ -543,7 +557,7 @@ end
 function _evaluate(
         f::F, bad, d::Reparameterised{D, names}, x::Real
     ) where {F, D, names}
-    return _one_step(d.vals, x) do vals, at
+    return _one_step(_vals(d), x) do vals, at
         if !_valid(D, Val(names), vals)
             T = promote_type(eltype(vals), typeof(float(at)))
             return convert(T, _at_invalid(f, bad, D, Val(names), vals, at))
@@ -578,6 +592,17 @@ logcdf(d::Reparameterised, x::Real) = _evaluate(logcdf_ad_safe, -Inf, d, x)
 ccdf(d::Reparameterised, x::Real) = _evaluate(ccdf_ad_safe, 0.0, d, x)
 logccdf(d::Reparameterised, x::Real) = _evaluate(logccdf_ad_safe, -Inf, d, x)
 
+# The law whose cdf to use. Two families have their own, which need no
+# conversion.
+@inline function _law_for_cdf(::Type{D}, names::Val, vals) where {D}
+    return to_native(D, names, vals)
+end
+@inline function _law_for_cdf(
+        ::Type{D}, ::Val{names}, vals
+    ) where {D <: Union{BetaBinomial, NegativeBinomial}, names}
+    return _reparameterised(D, names, vals)
+end
+
 # log P(y < X <= x), from the upper tail when both points are above the mean.
 # The Distributions method always uses the lower one, whose logs are both 0 far
 # up.
@@ -592,9 +617,7 @@ function logdiffcdf(
             inside = primal(low) < 0 <= primal(high)
             return T(inside && _is_zero(D, Val(names), vals) ? 0.0 : -Inf)
         end
-        # The NegativeBinomial has its own cdfs, which need no conversion.
-        law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
-            to_native(D, Val(names), vals)
+        law = _law_for_cdf(D, Val(names), vals)
         upper = primal(low) > primal(mean(law))
         big = upper ? logccdf_ad_safe(law, low) : logcdf_ad_safe(law, high)
         small = upper ? logccdf_ad_safe(law, high) : logcdf_ad_safe(law, low)
@@ -609,7 +632,7 @@ end
 function quantile(d::Reparameterised, q::Real)
     _is_zero(d) || return quantile(native(d), q)
     0 <= q <= 1 || throw(DomainError(q, "the quantile needs 0 <= q <= 1"))
-    return zero(promote_type(eltype(d.vals), typeof(q)))
+    return zero(promote_type(eltype(_vals(d)), typeof(q)))
 end
 
 # A mean and a spread of 0 are the first two moments of a point mass at 0.
@@ -630,7 +653,7 @@ cf(d::Reparameterised, t::Real) = cf(native(d), t)
 
 sampler(d::Reparameterised) = _is_zero(d) ? d : sampler(native(d))
 function Base.rand(rng::AbstractRNG, d::Reparameterised)
-    return _is_zero(d) ? zero(eltype(d.vals)) : rand(rng, native(d))
+    return _is_zero(d) ? zero(eltype(_vals(d))) : rand(rng, native(d))
 end
 
 # `truncated` divides by the probability of the interval, which is 0 at invalid
@@ -674,9 +697,7 @@ function _truncation(
     # At invalid parameters nothing is cut off (see above).
     T = eltype(args)
     _valid(D, Val(names), vals) || return _interval(T(-Inf), zero(T), zero(T))
-    # The NegativeBinomial has its own cdfs, which need no conversion.
-    law = D == NegativeBinomial ? _reparameterised(D, names, vals) :
-        to_native(D, Val(names), vals)
+    law = _law_for_cdf(D, Val(names), vals)
     # Nor does a bound at or past the edge of the support cut anything off. It
     # is dropped because the log of a probability of 0 has no finite derivative.
     cuts_low = l !== nothing && primal(l) > primal(minimum(law))
@@ -745,7 +766,7 @@ function loglikelihood(
     within = filter(inside, x)
     n_low = count(at(l), x)
     n_high = u === nothing || at(l)(u) ? 0 : count(at(u), x)
-    total = zero(eltype(d.uncensored.vals)) * zero(float(eltype(x)))
+    total = zero(eltype(_vals(d.uncensored))) * zero(float(eltype(x)))
     length(within) + n_low + n_high == length(x) || return oftype(total, -Inf)
     isempty(within) || (total += loglikelihood(d.uncensored, within))
     l === nothing || n_low == 0 || (total += n_low * logpdf(d, l))
@@ -769,7 +790,7 @@ function loglikelihood(
         d::Reparameterised{D, names, N1, T, Univariate},
         x::AbstractArray{<:Real, M}
     ) where {D, names, N1, T, M}
-    return _one_step(d.vals) do vals
+    return _one_step(_vals(d)) do vals
         if !_valid(D, Val(names), vals)
             zeros = _is_zero(D, Val(names), vals) && all(iszero, x)
             out = promote_type(eltype(vals), float(eltype(x)))
@@ -803,7 +824,7 @@ function Base.show(
     show(io, d)
     print(io, "\n  native: ")
     if _valid(d)
-        show(io, to_native(D, Val(names), d.vals))
+        show(io, to_native(D, Val(names), _vals(d)))
     else
         print(io, "invalid parameters")
     end

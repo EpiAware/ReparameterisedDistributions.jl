@@ -18,8 +18,8 @@ module ADFixtures
     using DifferentiationInterface: DifferentiationInterface, Constant
     import DifferentiationInterfaceTest as DIT
     import ForwardDiff, ReverseDiff, Enzyme, Mooncake
-    using Distributions: Bernoulli, Beta, Exponential, Frechet, Gamma,
-        InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
+    using Distributions: Bernoulli, Beta, BetaBinomial, Exponential, Frechet,
+        Gamma, InverseGaussian, LogNormal, NegativeBinomial, Normal, Poisson,
         SkewNormal, Weibull, ccdf, cdf, censored, logccdf, logcdf,
         logdiffcdf, loglikelihood, logpdf, mean, params, pdf,
         product_distribution, truncated
@@ -52,8 +52,16 @@ module ADFixtures
     # No count is above 10, the number of them, so a table scores them.
     const _MANY_X = collect(range(-1.0, 1.0; length = 10))
     const _MANY_COUNTS = [3, 1, 6, 2, 0, 4, 1, 0, 9, 2]
+    # Successes out of 12 trials.
+    const _FEW = [1, 3, 5, 8]
     # Counts too large for one.
     const _LARGE_COUNTS = [30, 0, 61, 22, 5, 41, 13, 8, 95, 27]
+    # Successes out of trials, one record with none, few enough trials for a
+    # table and then too many.
+    const _TRIALS = [5, 0, 9, 3, 1, 10, 4, 2, 6, 8]
+    const _SUCCESSES = [2, 0, 9, 0, 1, 6, 1, 0, 4, 3]
+    const _LARGE_TRIALS = [50, 0, 90, 30, 1, 400, 4, 2, 60, 80]
+    const _LARGE_SUCCESSES = [20, 0, 90, 0, 1, 130, 1, 0, 40, 30]
     const _GLM_BINARY = [1, 0, 1, 1, 0]
     const _GLM_REALS = [0.7, -0.4, 1.9, 0.2, -1.1]
     const _GLM_POSITIVE = [1.2, 0.6, 3.4, 0.9, 0.3]
@@ -435,6 +443,41 @@ module ADFixtures
         )
         return logpdf(product_distribution(laws), y)
     end
+    # Successes out of trials, with θ = [correlation, probability].
+    _betabinom(θ, trials) = reparameterise(
+        BetaBinomial; correlation = θ[1], probability = θ[2], trials,
+        check_args = false
+    )
+    function _betabinom_loglik(θ, y)
+        d = _betabinom(θ, 12)
+        return sum(k -> logpdf(d, k), y) + loglikelihood(d, y)
+    end
+    function _betabinom_tails(θ, y)
+        d = _betabinom(θ, 12)
+        return sum(k -> cdf(d, k) + logcdf(d, k) + logccdf(d, k), y)
+    end
+    function _betabinom_cut(θ, y)
+        d = _betabinom(θ, 12)
+        return sum(k -> logpdf(truncated(d; lower = 1), k), y) +
+            logdiffcdf(d, 5, 2)
+    end
+    # Many records, with θ = [intercept, slope, correlation].
+    _chances(θ, x) = inv.(1 .+ exp.(-θ[1] .- θ[2] .* x))
+    function _records(θ, x, trials, y)
+        laws = _betabinom((θ[3], _chances(θ, x)), trials)
+        return logpdf(product_distribution(laws), y)
+    end
+    function _records_chances_only(θ, x, trials, y)
+        laws = _betabinom((0.2, _chances(θ, x)), trials)
+        return logpdf(product_distribution(laws), y)
+    end
+    function _records_correlation_only(θ, chances, trials, y)
+        laws = _betabinom((θ[1], chances), trials)
+        return logpdf(product_distribution(laws), y)
+    end
+    function _records_one_chance(θ, trials, y)
+        return logpdf(product_distribution(_betabinom(θ, trials)), y)
+    end
     function _nbinom_logmean_loglik(θ, counts)
         d = reparameterise(
             NegativeBinomial; log_mean = θ[1], overdispersion = θ[2],
@@ -502,6 +545,10 @@ module ADFixtures
             (
                 "NegativeBinomial(dispersion, log_mean)",
                 _nbinom_dispersion_logmean_loglik, [2.0, 2.3], _COUNTS,
+            ),
+            (
+                "BetaBinomial(correlation, probability, trials)",
+                _betabinom_loglik, [0.1, 0.3], _FEW,
             ),
             ("Poisson(log_mean)", _poisson_logmean_loglik, [2.3], _COUNTS),
             ("Exponential(rate)", _exponential_rate_loglik, [0.5], _OBS),
@@ -831,6 +878,61 @@ module ADFixtures
                 [0.4], (Constant(exp.(_MANY_X)), Constant(_MANY_COUNTS)),
             ),
             (
+                "BetaBinomial loglik", _betabinom_loglik, [0.1, 0.3],
+                (Constant(_FEW),),
+            ),
+            (
+                "BetaBinomial loglik near a Binomial", _betabinom_loglik,
+                [1.0e-7, 0.3], (Constant(_FEW),),
+            ),
+            (
+                "BetaBinomial loglik at a Binomial", _betabinom_loglik,
+                [0.0, 0.3], (Constant(_FEW),),
+            ),
+            (
+                "BetaBinomial tails", _betabinom_tails, [0.1, 0.3],
+                (Constant(_FEW),),
+            ),
+            (
+                "BetaBinomial truncated, and between two counts",
+                _betabinom_cut, [0.1, 0.3], (Constant(_FEW),),
+            ),
+            (
+                "many records", _records, [-0.4, 0.7, 0.2],
+                (Constant(_MANY_X), Constant(_TRIALS), Constant(_SUCCESSES)),
+            ),
+            (
+                "many records with many trials", _records, [-0.4, 0.7, 0.2],
+                (
+                    Constant(_MANY_X), Constant(_LARGE_TRIALS),
+                    Constant(_LARGE_SUCCESSES),
+                ),
+            ),
+            (
+                "many records near a Binomial", _records, [-0.4, 0.7, 5.0e-5],
+                (
+                    Constant(_MANY_X), Constant(_LARGE_TRIALS),
+                    Constant(_LARGE_SUCCESSES),
+                ),
+            ),
+            (
+                "many records, only the probabilities fitted",
+                _records_chances_only, [-0.4, 0.7],
+                (Constant(_MANY_X), Constant(_TRIALS), Constant(_SUCCESSES)),
+            ),
+            (
+                "many records, only the correlation fitted",
+                _records_correlation_only, [0.2],
+                (
+                    Constant(_chances([-0.4, 0.7], _MANY_X)),
+                    Constant(_TRIALS), Constant(_SUCCESSES),
+                ),
+            ),
+            (
+                "many records with one probability", _records_one_chance,
+                [0.2, 0.4], (Constant(_TRIALS), Constant(_SUCCESSES)),
+            ),
+            (
                 "many Poisson counts by log mean", _poisson_counts, [1.0, 0.3],
                 (Constant(_MANY_X), Constant(_MANY_COUNTS)),
             ),
@@ -985,6 +1087,15 @@ module ADFixtures
             end
         )
     end
+    # The BetaBinomial as a product, which has a value just below a correlation
+    # of 0 too.
+    function _textbook_betabinom(θ, y)
+        t = θ[1] / (1 - θ[1])
+        rise(k, x) = sum(j -> log((x + j * t) / (j + 1)), 0:(k - 1); init = 0.0)
+        return 2 * sum(y) do k
+            rise(k, θ[2]) + rise(12 - k, 1 - θ[2]) - rise(12, 1.0)
+        end
+    end
     function _textbook_glm(θ, X, y)
         means = exp.(X * θ[1:2])
         return Float64(sum(_textbook_negbin.(y, means, θ[3])))
@@ -1020,6 +1131,8 @@ module ADFixtures
                 "$nb loglik at a zero mean" => _textbook_loglik,
                 "$nb tails near Poisson" => _textbook_tails,
                 "$nb tails at the Poisson" => _textbook_tails,
+                "BetaBinomial loglik near a Binomial" => _textbook_betabinom,
+                "BetaBinomial loglik at a Binomial" => _textbook_betabinom,
                 "$glm near Poisson" => _textbook_glm,
                 "$glm at the Poisson" => _textbook_glm,
                 "a detection limit at a mean of 0" => _detection_last,

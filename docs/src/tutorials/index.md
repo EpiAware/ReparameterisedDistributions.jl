@@ -74,6 +74,7 @@ logpdf(censored(empty; lower = 0.5), 0.5)
 | `NegativeBinomial` | `mean`, `var` | as above, given the variance |
 | `NegativeBinomial` | `log_mean`, and `overdispersion` or `dispersion` | as above, given the log of the mean |
 | `Poisson` | `log_mean` | the native mean is `exp(log_mean)` |
+| `BetaBinomial` | `probability`, `correlation`, `trials` | `alpha = s·probability`, `beta = s·(1−probability)`, with `s = (1−correlation)/correlation` |
 | `Normal` | `mean`, `sd` | both are native |
 | `Normal` | `mean`, `var` | as above, given the variance |
 | `Exponential` | `mean` | the mean is the native scale |
@@ -93,6 +94,11 @@ Its gradient stays exact under automatic differentiation.
 `NegativeBinomial` computes its density, distribution function, moments and draws from the mean and overdispersion directly.
 They stay accurate as the overdispersion falls to zero, where the distribution is the Poisson.
 `native` raises an error close to a Poisson, because the native parameters cannot hold the distribution there.
+
+`BetaBinomial` is a number of successes out of `trials`, with the same `probability` in each trial.
+The trials of one record are correlated, so the counts vary more than a `Binomial`: the variance is `1 + (trials − 1)·correlation` times as large.
+A correlation of 0 is the `Binomial`.
+`trials` is data and stays a whole number.
 
 `SkewNormal` cannot be truncated or censored and has no quantile, because Distributions has no distribution function for it.
 
@@ -136,6 +142,19 @@ Its gradient is then much faster than with one distribution for each count.
 This holds for `overdispersion` or `dispersion`, with `mean` or `log_mean`, and for a `Poisson` with `log_mean`.
 Use `log_mean` if the model has the log of the mean, as it is faster still.
 A parameter that is an array too, or an `sd` or `var`, gives the same answer as one distribution for each count, at its speed.
+
+A `BetaBinomial` works the same way for successes out of trials.
+Give the probabilities and the trials as arrays, with one `correlation`.
+A record with no trials adds nothing.
+
+```@example getting-started
+positives = reparameterise(
+    BetaBinomial; probability = [0.1, 0.2, 0.4], correlation = 0.05,
+    trials = [120, 0, 85]
+)
+
+logpdf(product_distribution(positives), [9, 0, 41])
+```
 
 To leave out missing counts, pick the ones that were seen:
 
