@@ -30,6 +30,8 @@ using Pkg
 Pkg.add("ReparameterisedDistributions")
 ```
 
+The example below also uses Distributions and Turing, and its figure uses CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+
 `reparameterise` returns a distribution whose parameters *are* the moments, so
 a prior goes on the mean rather than on a shape that only implies one.
 
@@ -91,8 +93,7 @@ draw(
   build the convolved, transformed and censored distributions this package can
   wrap in moment coordinates for fitting.
 - [DistributionsInference.jl](https://github.com/EpiAware/DistributionsInference.jl)
-  is the emerging fit-protocol layer across the EpiAware distribution packages,
-  where reparameterising to estimable moments is most useful.
+  estimates the parameters of a model from data.
 - [Distributions.jl](https://juliastats.org/Distributions.jl/stable/) supplies
   the native families whose parameterisation this package switches.
 
