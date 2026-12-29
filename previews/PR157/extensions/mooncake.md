@@ -6,7 +6,7 @@
 
 It adds a rule that keeps Mooncake out of the root-find behind a family that calls `solve_moment`. The package gives the derivative of the root itself, from the implicit function theorem. Load Mooncake to get it.
 
-It also takes the reverse rules for one `NegativeBinomial` count, and for the fast log-densities of a `GLMDistribution`, from the ChainRulesCore extension.
+It also takes the reverse rules for one `NegativeBinomial` count, for an array of counts that share one overdispersion, and for the fast log-densities of a `GLMDistribution`, from the ChainRulesCore extension.
 
 ## Public API
 

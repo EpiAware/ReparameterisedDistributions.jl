@@ -208,6 +208,12 @@ ignored. The keywords can be in any order.
   `rand`, raises an error.
 - `alt_params`: the alternative parameters, as keywords.
 
+A parameter can be an array, such as a vector of means. The result is then an
+array of distributions, one for each element, that share the parameters given as
+one number. `product_distribution` of it is the distribution of the whole array
+of observations. For counts with one overdispersion it scores them together,
+which is faster than one at a time.
+
 A mean of 0 with an `sd` or `var` of 0 gives a point mass at 0 for `Gamma`,
 `LogNormal`, `Weibull` and `InverseGaussian`, as for an expected concentration
 of 0. So do values too small for the native parameters. Its `logpdf` is `0` at 0
