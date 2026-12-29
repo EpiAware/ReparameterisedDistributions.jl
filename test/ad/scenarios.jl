@@ -152,6 +152,16 @@ end
                 θ, ADFixtures._MANY_X, ADFixtures._LARGE_COUNTS
             ), [3.0, 0.3, 2.5],
         ),
+        "a spread for each count" => (
+            θ -> ADFixtures._each_by_mean(
+                θ, ADFixtures._MANY_X, ADFixtures._MANY_COUNTS
+            ), [1.0, 0.3, -1.0, 0.4],
+        ),
+        "a spread for each large count by log mean" => (
+            θ -> ADFixtures._each_by_log_mean(
+                θ, ADFixtures._MANY_X, ADFixtures._LARGE_COUNTS
+            ), [3.0, 0.3, 1.0, 0.4],
+        ),
         "BetaBinomial" => (
             θ -> ADFixtures._betabinom_loglik(θ, ADFixtures._FEW), [0.1, 0.3],
         ),
@@ -714,9 +724,18 @@ end
         [2.0, 0.1, 0.0], [40.0, 0.3, 0.5], [3.0, 0.3, -1.0],
     )
     by_r = map(p -> [p[1], p[2], p[3] > 0 ? inv(p[3]) : p[3]], by_a)
+    # A spread for each count, some on each side of 1e-4 or all on one, and an
+    # infinite one.
+    each_a = (
+        [3.0, 0.3, -1.0, 0.4], [2.5, -0.2, -9.2, 1.0], [2.0, 0.1, -14.0, 0.1],
+        [40.0, 0.3, -1.0, 0.2], [3.0, 0.3, 800.0, 0.1],
+    )
+    each_r = map(p -> [p[1], p[2], -p[3], -p[4]], each_a)
     for (f, points) in (
                 (ADFixtures._counts_by_mean, by_a),
                 (ADFixtures._counts_by_log_mean, by_r),
+                (ADFixtures._each_by_mean, each_a),
+                (ADFixtures._each_by_log_mean, each_r),
                 (ADFixtures._poisson_counts, map(p -> p[1:2], by_a)),
             ), y in (small, large)
         target(θ) = f(θ, x, y)

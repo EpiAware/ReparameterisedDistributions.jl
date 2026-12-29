@@ -186,6 +186,18 @@ for f in (:_negbin_log, :_negbin_mean, :_normal_id), (E, P) in (
         return _record_kernel($f, y, eta, par)
     end
 end
+# An overdispersion for each count.
+for f in (:_negbin_log, :_negbin_mean), (E, A) in (
+            (:_TrackedVector, :_TrackedVector),
+            (:_TrackedVector, :(AbstractVector{<:Real})),
+            (:(AbstractVector{<:Real}), :_TrackedVector),
+        )
+    @eval function ReparameterisedDistributions.$f(
+            y::AbstractVector{<:Real}, x::$E, a::$A
+        )
+        return _record_kernel($f, y, x, a)
+    end
+end
 for (P, C) in (
         (:_TrackedVector, :Real), (:_TrackedVector, :TrackedReal),
         (:(AbstractVector{<:Real}), :TrackedReal),

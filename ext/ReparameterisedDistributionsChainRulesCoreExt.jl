@@ -28,12 +28,12 @@ for (f, fg) in (
     )
     @eval function ChainRulesCore.rrule(
             ::typeof($f), y::AbstractVector{<:Real},
-            x::AbstractVector{<:Real}, a::Real
+            x::AbstractVector{<:Real}, a::Union{Real, AbstractVector{<:Real}}
         )
         val, g, g_a = $fg(y, x, a)
         function pullback(dl)
             d = unthunk(dl)
-            return NoTangent(), NoTangent(), d .* g, d * g_a
+            return NoTangent(), NoTangent(), d .* g, d .* g_a
         end
         return val, pullback
     end

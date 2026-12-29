@@ -47,7 +47,15 @@ Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_negbin_log), AbstractVector{<:Real}, Vector{Float64}, Float64,
 }
 Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_negbin_log), AbstractVector{<:Real}, Vector{Float64},
+    Vector{Float64},
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_negbin_mean), AbstractVector{<:Real}, Vector{Float64}, Float64,
+}
+Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
+    typeof(_negbin_mean), AbstractVector{<:Real}, Vector{Float64},
+    Vector{Float64},
 }
 Mooncake.@from_rrule Mooncake.DefaultCtx Tuple{
     typeof(_negbin_loglik), Real, Float64, Float64,

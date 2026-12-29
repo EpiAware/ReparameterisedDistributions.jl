@@ -213,14 +213,16 @@ function EnzymeRules.reverse(
     return (_scalar(mean, d, grads[1]), _scalar(var, d, grads[2]))
 end
 
-# Many counts, by their log means or their means (src/counts.jl).
+# Many counts, by their log means or their means, with one overdispersion or one
+# each (src/counts.jl).
+const _OneOrMore = Union{_Number, _Numbers}
 for (f, fg) in (
         (_negbin_log, _negbin_log_grad), (_negbin_mean, _negbin_mean_grad),
     )
     @eval function EnzymeRules.augmented_primal(
             config::RevConfigWidth{1}, ::Const{typeof($f)}, ::Type,
             y::Annotation{<:_Numbers}, x::Annotation{<:_Numbers},
-            a::Annotation{<:_Number}
+            a::Annotation{<:_OneOrMore}
         )
         val, g, g_a = $fg(y.val, x.val, a.val)
         return AugmentedReturn(_primal(config, val), nothing, (g, g_a))
@@ -229,18 +231,18 @@ for (f, fg) in (
     @eval function EnzymeRules.reverse(
             config::RevConfigWidth{1}, ::Const{typeof($f)}, dret, tape,
             y::Annotation{<:_Numbers}, x::Annotation{<:_Numbers},
-            a::Annotation{<:_Number}
+            a::Annotation{<:_OneOrMore}
         )
         g, g_a = tape
         d = _adjoint(dret)
         _accumulate!(config, x, d, g)
+        a isa Annotation{<:_Numbers} && _accumulate!(config, a, d, g_a)
         return (nothing, nothing, _scalar(a, d, g_a))
     end
 end
 
 # Successes out of trials, with a probability for each count or one for all
 # (src/betabinom.jl).
-const _OneOrMore = Union{_Number, _Numbers}
 function EnzymeRules.augmented_primal(
         config::RevConfigWidth{1}, ::Const{typeof(_betabinom)}, ::Type,
         y::Annotation{<:_OneOrMore}, trials::Annotation{<:_OneOrMore},

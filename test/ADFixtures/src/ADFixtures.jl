@@ -437,6 +437,26 @@ module ADFixtures
     function _counts_spread_only(θ, means, y)
         return logpdf(_joint(; mean = means, overdispersion = θ[1]), y)
     end
+    # With an overdispersion for each count as well.
+    _spreads(θ, x) = exp.(θ[3] .+ θ[4] .* x)
+    function _each_by_mean(θ, x, y)
+        means = exp.(θ[1] .+ θ[2] .* x)
+        return logpdf(
+            _joint(; mean = means, overdispersion = _spreads(θ, x)), y
+        )
+    end
+    function _each_by_log_mean(θ, x, y)
+        log_mean = θ[1] .+ θ[2] .* x
+        return logpdf(_joint(; log_mean, dispersion = _spreads(θ, x)), y)
+    end
+    function _each_means_only(θ, x, spreads, y)
+        means = exp.(θ[1] .+ θ[2] .* x)
+        return logpdf(_joint(; mean = means, overdispersion = spreads), y)
+    end
+    function _each_spreads_only(θ, x, means, y)
+        spreads = exp.(θ[1] .+ θ[2] .* x)
+        return logpdf(_joint(; mean = means, dispersion = spreads), y)
+    end
     function _poisson_counts(θ, x, y)
         laws = reparameterise(
             Poisson; log_mean = θ[1] .+ θ[2] .* x, check_args = false
@@ -876,6 +896,51 @@ module ADFixtures
             (
                 "many counts, only the spread fitted", _counts_spread_only,
                 [0.4], (Constant(exp.(_MANY_X)), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "a spread for each count by mean", _each_by_mean,
+                [1.0, 0.3, -1.0, 0.4],
+                (Constant(_MANY_X), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "a spread for each count by log mean", _each_by_log_mean,
+                [1.0, 0.3, 1.0, 0.4],
+                (Constant(_MANY_X), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "a spread for each large count by mean", _each_by_mean,
+                [3.0, 0.3, -1.0, 0.4],
+                (Constant(_MANY_X), Constant(_LARGE_COUNTS)),
+            ),
+            (
+                "a spread for each large count by log mean", _each_by_log_mean,
+                [3.0, 0.3, 1.0, 0.4],
+                (Constant(_MANY_X), Constant(_LARGE_COUNTS)),
+            ),
+            (
+                "a spread for each count in a matrix", _each_by_mean,
+                [1.0, 0.3, -1.0, 0.4],
+                (
+                    Constant(reshape(_MANY_X, 5, 2)),
+                    Constant(reshape(_MANY_COUNTS, 5, 2)),
+                ),
+            ),
+            (
+                "a spread for each count, only the means fitted",
+                _each_means_only, [1.0, 0.3],
+                (
+                    Constant(_MANY_X),
+                    Constant([0.0; 1.0e-6; 5.0e-5; fill(0.4, 7)]),
+                    Constant(_LARGE_COUNTS),
+                ),
+            ),
+            (
+                "a spread for each count, only the spreads fitted",
+                _each_spreads_only, [1.0, 0.4],
+                (
+                    Constant(_MANY_X), Constant(exp.(_MANY_X)),
+                    Constant(_MANY_COUNTS),
+                ),
             ),
             (
                 "BetaBinomial loglik", _betabinom_loglik, [0.1, 0.3],
