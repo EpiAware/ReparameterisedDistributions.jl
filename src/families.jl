@@ -235,6 +235,14 @@ function valid_moments(::Type{Poisson}, ::Val{(:log_mean,)}, vals)
 end
 parameter_support(::Type{Poisson}, ::Val{(:log_mean,)}) = ((-Inf, Inf),)
 
+# By its mean, which is the native parameter. The density (src/negbin.jl) is
+# finite with its slope at a mean of 0, unlike the native one.
+function to_native(::Type{Poisson}, ::Val{(:mean,)}, vals)
+    return Poisson(only(vals); check_args = false)
+end
+valid_moments(::Type{Poisson}, ::Val{(:mean,)}, vals) = _nonnegative(only(vals))
+parameter_support(::Type{Poisson}, ::Val{(:mean,)}) = ((0.0, Inf),)
+
 # Exponential by mean, which is its native scale.
 function to_native(::Type{Exponential}, ::Val{(:mean,)}, vals)
     return Exponential(only(vals); check_args = false)

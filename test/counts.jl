@@ -36,9 +36,14 @@ end
                 @test sum(logpdf.(laws, y); init = 0.0) ≈ each rtol = 1.0e-10
             end
         end
-        laws = reparameterise(Poisson; log_mean = log.(means))
         each = sum(logpdf.(Poisson.(means), y); init = 0.0)
-        @test (@inferred logpdf(product_distribution(laws), y)) ≈ each
+        for laws in (
+                reparameterise(Poisson; log_mean = log.(means)),
+                reparameterise(Poisson; mean = means),
+            )
+            @test (@inferred logpdf(product_distribution(laws), y)) ≈ each
+            @test sum(logpdf.(laws, y); init = 0.0) ≈ each
+        end
     end
 end
 
@@ -133,7 +138,12 @@ end
                         (; dispersion = fill(2.0, shape)),
                     )
                 ];
-                [reparameterise(Poisson; log_mean = fill(1.0, shape))]
+                [
+                    reparameterise(Poisson; m...) for m in (
+                        (; log_mean = fill(1.0, shape)),
+                        (; mean = fill(3.0, shape)),
+                    )
+                ];
             ]
         d, y = product_distribution(laws), ones(Int, shape)
         for f in (logpdf, Distributions._logpdf)
@@ -239,10 +249,18 @@ end
         @test logpdf(product_distribution(laws), [2, 0]) == -Inf
     end
 
+    for bad in (-1.0, Inf, NaN)
+        @test_throws DomainError reparameterise(Poisson; mean = [1.0, bad])
+        laws = reparameterise(Poisson; mean = [1.0, bad], check_args = false)
+        @test logpdf(product_distribution(laws), [2, 0]) == -Inf
+        @test logpdf(laws[2], 0) == -Inf
+    end
+
     # Counts that are not counts, and a count at a mean of 0.
     for laws in (
             same_laws([3.0, 0.0, 2.0], 0.5)...,
             reparameterise(Poisson; log_mean = [1.0, -Inf, 0.5]),
+            reparameterise(Poisson; mean = [3.0, 0.0, 2.0]),
         )
         d = product_distribution(laws)
         @test logpdf(d, y) ≈ sum(logpdf.(laws, y))
@@ -287,6 +305,20 @@ end
     d = reparameterise(Poisson; log_mean = 1.2)
     @test native(d) == Poisson(exp(1.2))
     @test logpdf(d, 4) ≈ logpdf(Poisson(exp(1.2)), 4)
+end
+
+@testitem "a Poisson by its mean" begin
+    using ReparameterisedDistributions, Distributions
+    for m in (0.0, 1.0e-310, 0.3, 7.0, 1.0e6), y in (0, 3, 40)
+        d = reparameterise(Poisson; mean = m)
+        by_mean = product_distribution(reparameterise(Poisson; mean = [m, 2.0]))
+        for f in (logpdf, cdf, logccdf)
+            @test f(d, y) ≈ f(Poisson(m), y) rtol = 1.0e-10
+        end
+        @test loglikelihood(d, [y, 0]) ≈ loglikelihood(Poisson(m), [y, 0])
+        @test logpdf(by_mean, [y, 1]) ≈ logpdf(d, y) + logpdf(Poisson(2.0), 1)
+        @test mean(d) == var(d) == m
+    end
 end
 
 @testitem "many counts in Float32" setup = [ManyCounts] begin

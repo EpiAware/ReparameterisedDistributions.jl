@@ -21,6 +21,7 @@ let
         (NegativeBinomial, (dispersion = 2.0, mean = 10.0), counts),
         (NegativeBinomial, (log_mean = 2.3, overdispersion = 0.1), counts),
         (Poisson, (log_mean = 2.3,), counts),
+        (Poisson, (mean = 10.0,), counts),
         (
             BetaBinomial,
             (correlation = 0.1, probability = 0.3, trials = 100), counts,

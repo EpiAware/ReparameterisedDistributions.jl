@@ -82,6 +82,19 @@ function _dispersion_term(y, a, start)
     return oftype(t, rest)
 end
 
+# The slope 1 / mean of log(mean), no larger than leaves it finite when it is
+# multiplied by a count. The mean is below 1e-300 where that matters.
+_largest_slope(x) = floatmax(typeof(primal(x))) / 100_000_000
+_inverse_mean(mean) = min(inv(mean), oftype(mean, _largest_slope(mean)))
+_is_tiny(mean) = primal(mean) * _largest_slope(mean) < 1
+# log(mean) with that slope. `_constant` has no derivative on any backend.
+_constant(x) = primal(x)
+function _log_mean_of(mean)
+    _is_tiny(mean) || return log(mean)
+    at = _constant(mean)
+    return log(at) + (mean - at) * _inverse_mean(at)
+end
+
 # The log-density of the count `y` given the mean, the overdispersion `a` and
 # `_stirling_error(a)`.
 function _negbin_logpdf(y, mean, a, start)
@@ -89,6 +102,12 @@ function _negbin_logpdf(y, mean, a, start)
     iszero(y) && return -mean * _log1p_ratio(m)
     # ForwardDiff compares derivatives too, so test the value alone.
     primal(mean) > 0 || return oftype(m, -Inf)
+    if _is_tiny(mean)
+        # So close to 0 the log-density is linear in log(mean).
+        low = inv(_largest_slope(mean))
+        return _negbin_logpdf(y, oftype(mean, low), a, start) +
+            y * (_log_mean_of(mean) - log(low))
+    end
     t = a * y
     diff = y - mean
     v = a * diff / (1 + m)
@@ -296,7 +315,7 @@ end
 function _far_from_poisson(largest, mean, a)
     m, k = primal(mean), primal(a)
     min_a, max_count = eps(typeof(k)) < 1.0e-10 ? (1.0e-4, 1.0e6) : (0.1, 100.0)
-    return k >= min_a && largest <= max_count && 0 < m < 1.0e15
+    return k >= min_a && largest <= max_count && !_is_tiny(m) && m < 1.0e15
 end
 
 # What the counts share.
@@ -363,7 +382,8 @@ function _negbin_loglik_grad(y, mean, a)
     slope, by_mean, by_a = _stirling_error_slope(a), zero(T), zero(T)
     for yi in y
         by_eta, d_a = _negbin_log_slopes(yi, log(mean), a, slope)
-        by_mean += iszero(yi) ? -inv(1 + a * mean) : by_eta / mean
+        by_mean += iszero(yi) ? -inv(1 + a * mean) :
+            by_eta * _inverse_mean(mean)
         by_a += d_a
     end
     return val, T(by_mean), T(by_a)
@@ -400,6 +420,17 @@ for (f, Y) in ((:logpdf, :Real), (:loglikelihood, :(AbstractArray{<:Real})))
 end
 
 pdf(d::_NegBinWrapper, y::Real) = exp(logpdf(d, y))
+
+# A Poisson by its mean is the law with no overdispersion.
+const _PoissonByMean = Reparameterised{Poisson, (:mean,)}
+for (f, Y) in ((:logpdf, :Real), (:loglikelihood, :(AbstractArray{<:Real})))
+    @eval function $f(d::_PoissonByMean, y::$Y)
+        return _one_step(d.vals) do (mean,)
+            return _negbin_loglik(y, mean, zero(mean))
+        end
+    end
+end
+pdf(d::_PoissonByMean, y::Real) = exp(logpdf(d, y))
 
 # The distribution functions, from whichever tail is smaller. Between counts
 # they are those of the count below. Invalid parameters give 0, or -Inf for a

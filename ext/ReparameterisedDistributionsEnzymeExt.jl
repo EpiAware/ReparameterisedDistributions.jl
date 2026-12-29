@@ -8,7 +8,8 @@ module ReparameterisedDistributionsEnzymeExt
 using ReparameterisedDistributions: _at_invalid, _betabinom,
     _betabinom_grad, _check_laws,
     _solve_moment_equation,
-    _Data, _linear_predictor, _poisson_log, _poisson_log_grad, _negbin_log,
+    _constant, _Data, _linear_predictor, _poisson_log, _poisson_log_grad,
+    _poisson_mean, _poisson_mean_grad, _negbin_log,
     _negbin_log_grad, _negbin_mean, _negbin_mean_grad, _negbin_loglik,
     _negbin_loglik_grad, _normal_id,
     _normal_id_grad, _bernoulli_logit, _bernoulli_logit_grad, _inverse,
@@ -20,6 +21,7 @@ using Enzyme.EnzymeRules: EnzymeRules, AugmentedReturn, FwdConfigWidth,
 EnzymeRules.inactive(::typeof(_solve_moment_equation), args...) = nothing
 EnzymeRules.inactive(::typeof(_at_invalid), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_laws), args...) = nothing
+EnzymeRules.inactive(::typeof(_constant), args...) = nothing
 
 # The GLM linear predictor `eta = X * beta .+ intercept .+ offset`, with `X`
 # wrapped as `_Data`. A sparse `X` is passed by reference, and Enzyme needs
@@ -161,7 +163,7 @@ _adjoint(dret::Active) = dret.val
 _adjoint(::Type{<:Const}) = false
 
 for (f, fg) in (
-        (_poisson_log, _poisson_log_grad),
+        (_poisson_log, _poisson_log_grad), (_poisson_mean, _poisson_mean_grad),
         (_bernoulli_logit, _bernoulli_logit_grad),
     )
     @eval function EnzymeRules.augmented_primal(

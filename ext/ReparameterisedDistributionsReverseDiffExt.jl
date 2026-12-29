@@ -5,7 +5,7 @@ module ReparameterisedDistributionsReverseDiffExt
 
 using ReparameterisedDistributions: ReparameterisedDistributions,
     Reparameterised, _betabinom, _betabinom_grad, _poisson_log,
-    _poisson_log_grad, _negbin_log,
+    _poisson_log_grad, _poisson_mean, _poisson_mean_grad, _negbin_log,
     _negbin_log_grad, _negbin_mean, _negbin_mean_grad, _normal_id,
     _normal_id_grad, _bernoulli_logit,
     _bernoulli_logit_grad
@@ -132,6 +132,10 @@ function _value_and_grads(::typeof(_poisson_log), y, eta)
     val, g = _poisson_log_grad(y, eta)
     return val, (nothing, g)
 end
+function _value_and_grads(::typeof(_poisson_mean), y, means)
+    val, g = _poisson_mean_grad(y, means)
+    return val, (nothing, g)
+end
 function _value_and_grads(::typeof(_bernoulli_logit), y, eta)
     val, g = _bernoulli_logit_grad(y, eta)
     return val, (nothing, g)
@@ -169,7 +173,7 @@ end
 
 const _TrackedVector = AbstractVector{<:TrackedReal}
 
-for f in (:_poisson_log, :_bernoulli_logit)
+for f in (:_poisson_log, :_poisson_mean, :_bernoulli_logit)
     @eval function ReparameterisedDistributions.$f(
             y::AbstractVector{<:Real}, eta::_TrackedVector
         )
@@ -210,7 +214,8 @@ for (P, C) in (
 end
 
 for f in (
-        :_poisson_log, :_bernoulli_logit, :_negbin_log, :_negbin_mean,
+        :_poisson_log, :_poisson_mean, :_bernoulli_logit, :_negbin_log,
+        :_negbin_mean,
         :_betabinom, :_normal_id,
     )
     @eval @noinline function ReverseDiff.special_forward_exec!(

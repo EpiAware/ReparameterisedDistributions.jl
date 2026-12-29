@@ -104,8 +104,16 @@ function _each_logpdf(
     end
     return total
 end
-@inline _joint_logpdf(::_LawsWith{Poisson}, y, eta::AbstractArray) =
-    _poisson_log(y, vec(eta))
+@inline function _joint_logpdf(
+        ::_LawsWith{Poisson, (:log_mean,)}, y, eta::AbstractArray
+    )
+    return _poisson_log(y, vec(eta))
+end
+@inline function _joint_logpdf(
+        ::_LawsWith{Poisson, (:mean,)}, y, means::AbstractArray
+    )
+    return _poisson_mean(y, vec(means))
+end
 # The spread is one number or an array of them.
 const _OneOrEach = Union{Real, AbstractArray{<:Real}}
 _flat(x::Real) = x
@@ -182,12 +190,32 @@ _mean_of(::typeof(identity), x) = x
 _mean_of(::typeof(log), x) = exp(x)
 # y * (log(mean) - l), which is 0 at a count of 0.
 function _rate(::typeof(identity), y, x, l)
-    return iszero(y) ? zero(x * l) : y * (log(x) - l)
+    return iszero(y) ? zero(x * l) : y * (_log_mean_of(x) - l)
 end
 _rate(::typeof(log), y, x, l) = _y_eta(y, x - l)
 # A mean whose product with `a` could overflow.
 _is_extreme(::typeof(identity), x) = primal(x) > 1.0e15
 _is_extreme(::typeof(log), x) = primal(x) > 34
+
+# Poisson counts by their means: y * log(mean) - mean - log(y!).
+function _poisson_mean(y, means)
+    total = zero(_neg_inf(y, means))
+    _valid_counts(identity, y, means) || return _neg_inf(y, means)
+    for i in eachindex(y, means)
+        m = means[i]
+        total += _rate(identity, y[i], m, zero(m)) - m - loggamma(y[i] + 1)
+    end
+    return isfinite(primal(total)) ? total : _neg_inf(y, means)
+end
+function _poisson_mean_grad(y, means)
+    total = _poisson_mean(y, means)
+    g = zeros(typeof(total), length(means))
+    isfinite(total) || return total, g
+    for (k, i) in enumerate(eachindex(y, means))
+        g[k] = _slope(identity, y[i], means[i], one(eltype(g)))
+    end
+    return total, g
+end
 
 # One count by the saddle-point form, which holds everywhere.
 function _saddle(::typeof(identity), y, x, a, start, ::Type{T}) where {T}
@@ -202,7 +230,7 @@ function _saddle_slopes(::typeof(log), y, x, a, start_slope)
 end
 function _saddle_slopes(::typeof(identity), y, x, a, start_slope)
     by_eta, by_a = _negbin_log_slopes(y, log(x), a, start_slope)
-    return iszero(y) ? -inv(1 + a * x) : by_eta / x, by_a
+    return iszero(y) ? -inv(1 + a * x) : by_eta * _inverse_mean(x), by_a
 end
 
 # A count and its mean, in one pass. No mean is `NaN` or infinite, and a mean of
@@ -452,7 +480,9 @@ end
 # The derivative of one count by its log mean, and by its mean `m`, given
 # s = 1 / (1 + a * m).
 _slope(::typeof(log), y, m, s) = (y - m) * s
-_slope(::typeof(identity), y, m, s) = iszero(y) ? -s : (y / m - 1) * s
+function _slope(::typeof(identity), y, m, s)
+    return iszero(y) ? -s : (y * _inverse_mean(m) - 1) * s
+end
 
 # The two that the reverse rules are for.
 _negbin_log(y, eta, a) = _negbin_sum(log, y, eta, a)
