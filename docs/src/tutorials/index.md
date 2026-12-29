@@ -1,6 +1,7 @@
 # [Getting started](@id getting-started)
 
 `reparameterise` wraps a distribution family so that its moments are its parameters, whichever package the family is defined in.
+This page also uses Distributions.
 
 ```@example getting-started
 using ReparameterisedDistributions, Distributions

@@ -21,12 +21,12 @@
 # ### What might I need to know before starting
 #
 # This tutorial builds on the [Getting started](@ref getting-started) overview.
-# It uses Turing.jl for the fit, with CairoMakie and AlgebraOfGraphics for the
-# figures.
+# It also needs Distributions and Turing for the fit, and CairoMakie,
+# AlgebraOfGraphics and DataFramesMeta for the figures.
 
 # ## Packages used
 #
-# CairoMakie and AlgebraOfGraphics are used for plotting only.
+# CairoMakie, AlgebraOfGraphics and DataFramesMeta are used for plotting only.
 
 using ReparameterisedDistributions, Distributions
 using Turing, Random

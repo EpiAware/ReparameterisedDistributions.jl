@@ -8,6 +8,8 @@ It lets a composed tree use a reparameterised law under its own parameter names.
 A prior then goes on the mean and the standard deviation of a step, and the fitted values are read back under the same names.
 The names, values and ranges appear in `composed_to_table`, and two steps can share a law's parameters.
 
+The example below also uses Distributions.
+
 ```julia
 using ReparameterisedDistributions, ComposedDistributions, Distributions
 
@@ -22,11 +24,3 @@ composed_to_table(tree)
 ```
 
 `compose(composed_to_table(tree))` rebuilds the tree.
-
-## Public API
-
-The extension's docstrings render here.
-
-```@autodocs
-Modules = [Base.get_extension(ReparameterisedDistributions, :ReparameterisedDistributionsComposedDistributionsExt)]
-```
