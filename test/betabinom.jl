@@ -84,14 +84,14 @@ end
     # Impossible values.
     for vals in ((1.0, 0.3, 9), (-0.1, 0.3, 9), (0.1, -0.1, 9), (0.1, 0.3, -1))
         @test_throws DomainError law(vals...)
-        d = law(vals...; check_args = false)
+        bad = law(vals...; check_args = false)
         for f in (logpdf, logcdf, logccdf)
-            @test f(d, 0) == -Inf
+            @test f(bad, 0) == -Inf
         end
-        @test loglikelihood(d, [0, 0]) == -Inf
-        @test_throws DomainError mean(d)
-        @test_throws DomainError quantile(d, 0.5)
-        @test_throws DomainError rand(d)
+        @test loglikelihood(bad, [0, 0]) == -Inf
+        @test_throws DomainError mean(bad)
+        @test_throws DomainError quantile(bad, 0.5)
+        @test_throws DomainError rand(bad)
     end
     @test_throws DomainError law(0.1, 0.3, 9.5)
 end

@@ -186,9 +186,9 @@ end
             (:correlation,) => [0.1],
             (:correlation, :probability) => [0.1, 0.4],
         )
-        tree = sequential(:a_b => fitted(d, names), :b_c => d)
-        @test compose(composed_to_table(tree)) == tree
-        new = @inferred reconstruct(tree, x)
+        chain = sequential(:a_b => fitted(d, names), :b_c => d)
+        @test compose(composed_to_table(chain)) == chain
+        new = @inferred reconstruct(chain, x)
         @test params(event(new, :a_b)) ===
             (0.1, length(x) == 1 ? 0.3 : 0.4, 10)
         @test logpdf(new, (a = 0.0, b = 3.0, c = 7.0)) ≈
