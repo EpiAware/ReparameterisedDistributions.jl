@@ -922,6 +922,18 @@ module ADFixtures
                 [0.4], (Constant(exp.(_MANY_X)), Constant(_MANY_COUNTS)),
             ),
             (
+                "many counts, whole-number means", _counts_spread_only,
+                [0.4], (Constant(_MANY_COUNTS .+ 1), Constant(_MANY_COUNTS)),
+            ),
+            (
+                "a whole-number spread for each count", _each_means_only,
+                [1.0, 0.3],
+                (
+                    Constant(_MANY_X), Constant(repeat([0, 1], 5)),
+                    Constant(_MANY_COUNTS),
+                ),
+            ),
+            (
                 "a spread for each count by mean", _each_by_mean,
                 [1.0, 0.3, 0.4, 0.4],
                 (Constant(_MANY_X), Constant(_MANY_COUNTS)),

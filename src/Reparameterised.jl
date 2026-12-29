@@ -469,8 +469,8 @@ and otherwise call [`solve_moment`](@ref). Build the native distribution with
 `check_args = false`, so the conversion stays differentiable.
 
 A method can assume that [`valid_moments`](@ref) has passed. It must always
-return a concrete `D`, never `nothing` for some inputs: a call that could return
-either has given a silently wrong gradient in Enzyme reverse mode.
+return a concrete `D`, never `nothing` for some inputs: Enzyme reverse mode can
+give a silently wrong gradient for a call that returns either.
 
 Check [`valid_moments`](@ref) before calling this directly. For invalid
 parameters it may return a meaningless distribution or throw.

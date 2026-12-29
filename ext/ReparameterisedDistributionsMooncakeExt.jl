@@ -4,13 +4,6 @@
 # supplies the real derivative via its implicit-function-theorem
 # correction. `Any` in the closure position matches every family's own
 # closure type.
-#
-# Hessians are not supported through this path, and worse than Enzyme's
-# failure: `SecondOrder(AutoForwardDiff(), AutoMooncake())` over the
-# Weibull numeric path aborts the whole process rather than raising a
-# catchable exception, so it is deliberately not covered by an automated
-# test. Use `AutoForwardDiff` for a Hessian that touches a numeric
-# (Weibull) conversion.
 module ReparameterisedDistributionsMooncakeExt
 
 using ReparameterisedDistributions: _betabinom, _check_args, _check_laws,

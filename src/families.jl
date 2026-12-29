@@ -185,9 +185,10 @@ function valid_moments(
         ::Val{(:dispersion, :mean)}, vals
     )
     dispersion, mean = vals
-    return isfinite(mean) && mean >= 0 && dispersion > 0 &&
-        isfinite(1 / dispersion)
+    return isfinite(mean) && mean >= 0 && _valid_dispersion(dispersion)
 end
+# An infinite dispersion is the Poisson.
+_valid_dispersion(r) = r > 0 && isfinite(1 / r)
 
 # Counts by the log of their mean, which can be any real number, and -Inf for a
 # mean of 0.
@@ -219,7 +220,7 @@ function valid_moments(
         ::Type{NegativeBinomial}, ::Val{(:dispersion, :log_mean)}, vals
     )
     dispersion, log_mean = vals
-    return log_mean < Inf && dispersion > 0 && isfinite(1 / dispersion)
+    return log_mean < Inf && _valid_dispersion(dispersion)
 end
 function parameter_support(
         ::Type{NegativeBinomial}, ::Val{(:dispersion, :log_mean)}

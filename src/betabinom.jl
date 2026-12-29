@@ -237,13 +237,16 @@ pdf(d::_BetaBinomialWrapper, y::Real) = exp(logpdf(d, y))
 @inline function _joint_logpdf(
         ::_LawsWith{BetaBinomial}, y, c::Real, p::AbstractArray, trials
     )
-    return _betabinom(y, _flat(trials), vec(p), c)
+    return _betabinom(y, _each_trials(trials), _flat(p), float(c))
 end
 @inline function _joint_logpdf(
         ::_LawsWith{BetaBinomial}, y, c::Real, p::Real, trials
     )
-    return _betabinom_shared(y, _flat(trials), p, c)
+    return _betabinom_shared(y, _each_trials(trials), float(p), float(c))
 end
+# The trials stay whole numbers.
+_each_trials(trials::Real) = trials
+_each_trials(trials::AbstractArray) = vec(trials)
 
 # --- The distribution function -----------------------------------------------
 

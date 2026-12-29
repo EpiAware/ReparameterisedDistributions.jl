@@ -151,6 +151,12 @@ end
         @test logpdf(product_distribution(laws[:, 1]), y[:, 1]) ≈
             sum(logpdf.(laws[:, 1], y[:, 1]))
     end
+    # Whole numbers and fractions as parameters.
+    for c in (0, 1 // 10), p in ([0, 1], [1 // 2, 1 // 3], 1 // 2)
+        laws = law(c, p, [2, 3])
+        @test (@inferred logpdf(product_distribution(laws), [0, 3])) ≈
+            sum(logpdf.(laws, [0, 3]))
+    end
     # A record with no trials adds nothing, and has no slope.
     @test _betabinom([2, 0], [5, 0], [0.3, 0.8], 0.1) ==
         _betabinom([2], [5], [0.3], 0.1)
