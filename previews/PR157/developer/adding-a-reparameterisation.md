@@ -60,7 +60,7 @@ end
 ```
 
 ```ansi
-valid_moments (generic function with 23 methods)
+valid_moments (generic function with 24 methods)
 ```
 
 Then the conversion, which assumes the predicate has passed:
@@ -73,7 +73,7 @@ end
 ```
 
 ```ansi
-to_native (generic function with 23 methods)
+to_native (generic function with 24 methods)
 ```
 
 `oftype(sd, 2)` rather than a bare `2` keeps a `Float32`, or a dual number under automatic differentiation, from being widened by the division.

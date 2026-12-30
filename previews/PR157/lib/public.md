@@ -213,7 +213,7 @@ ignored. The keywords can be in any order.
 A parameter can be an array, such as a vector of means. The result is then an
 array of distributions, one for each element, that share the parameters given as
 one number. `product_distribution` of it is the distribution of the whole array
-of observations. For counts with one overdispersion it scores them together,
+of observations. It scores counts by their mean and overdispersion together,
 which is faster than one at a time.
 
 A `BetaBinomial` takes `probability`, `correlation` and `trials`. In its native
@@ -385,8 +385,8 @@ and otherwise call [`solve_moment`](@ref). Build the native distribution with
 `check_args = false`, so the conversion stays differentiable.
 
 A method can assume that [`valid_moments`](@ref) has passed. It must always
-return a concrete `D`, never `nothing` for some inputs: a call that could return
-either has given a silently wrong gradient in Enzyme reverse mode.
+return a concrete `D`, never `nothing` for some inputs: Enzyme reverse mode can
+give a silently wrong gradient for a call that returns either.
 
 Check [`valid_moments`](@ref) before calling this directly. For invalid
 parameters it may return a meaningless distribution or throw.

@@ -5,7 +5,3 @@
 ## Scope
 
 It adds the tests that `test_reparameterisation` runs on a registered family. Load Test to use it, which a test suite does already.
-
-## Public API
-
-The extension's docstrings render here.
