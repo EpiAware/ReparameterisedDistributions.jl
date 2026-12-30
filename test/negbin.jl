@@ -427,6 +427,135 @@ end
     end
 end
 
+# A model fitted by its variance reaches these means. The overdispersion is
+# past what a number can hold, or its square is.
+@testitem "NegativeBinomial at a tiny mean beside its variance" setup = [
+    NegBinExact,
+] begin
+    using ForwardDiff: gradient, hessian
+    # P(y) and P(Y <= y) from the definition, in high precision.
+    function terms(y, m, v)
+        r, p = m^2 / (v - m), m / v
+        term = total = p^r
+        for k in 1:y
+            term *= (r + k - 1) / k * (1 - p)
+            total += term
+        end
+        return term, total
+    end
+    function slopes(f, m, v)
+        h = big(1.0e-100)
+        return [
+            (f(m * (1 + h), v) - f(m * (1 - h), v)) / (2h * m),
+            (f(m, v * (1 + h)) - f(m, v * (1 - h))) / (2h * v),
+        ]
+    end
+    by_var(m, v) = reparameterise(NegativeBinomial; mean = m, var = v)
+    by_sd(m, sd) = reparameterise(NegativeBinomial; mean = m, sd)
+    setprecision(BigFloat, 4000) do
+        means = (
+            1.0e-3, 1.0e-6, 1.0e-7, 1.0e-8, 1.0e-10, 1.0e-20, 1.0e-70, 1.0e-90,
+            1.0e-120, 1.0e-200,
+        )
+        for m in means, v in (1.0, 25.0), y in (0, 1, 3, 5, 60)
+            log_p(m, v) = log(first(terms(y, m, v)))
+            log_above(m, v) = log(1 - last(terms(y, m, v)))
+            for (f, exact) in ((logpdf, log_p), (logccdf, log_above))
+                value, by = exact(big(m), big(v)), slopes(exact, big(m), big(v))
+                @test f(by_var(m, v), y) ≈ value rtol = 1.0e-11 atol = 1.0e-300
+                g = gradient(t -> f(by_var(t...), y), [m, v])
+                @test g ≈ by rtol = 1.0e-10 atol = 1.0e-17
+                # The slope by the variance is far below the other.
+                @test g[2] ≈ by[2] rtol = 1.0e-9 atol = 1.0e-17
+                a = (v - m) / m^2
+                # Given directly, so large an overdispersion is not valid.
+                want = a < 1.0e150 ? value : -Inf
+                @test f(by_a(m, a), y) ≈ want rtol = 1.0e-11 atol = 1.0e-300
+                @test f(by_sd(m, sqrt(v)), y) ≈ value rtol = 1.0e-11 atol =
+                    1.0e-300
+            end
+        end
+    end
+
+    d = by_var(1.0e-200, 1.0)
+    @test mean(d) == 1.0e-200
+    @test var(d) == 1
+    @test cdf(d, 0) == 1
+    @test cdf(d, -1) == 0
+    @test logccdf(d, Inf) == -Inf
+    @test quantile(d, 0.999) == rand(d) == mode(d) == 0
+    @test skewness(d) == kurtosis(d) == Inf
+    @test loglikelihood(d, [3, 0]) ≈ logpdf(d, 3)
+    @test logpdf(d, 1.5) == loglikelihood(d, [3, -1]) == -Inf
+    # Given a count above 0, the law has a limit as the mean falls to 0.
+    cut = truncated(d; lower = 1)
+    @test logpdf(cut, 3) ≈ log(1 / 3) - log(log(1.0e200)) rtol = 1.0e-12
+    # The second derivative by the mean is that of 2 * log(mean).
+    H = hessian(t -> logpdf(by_var(t...), 3), [1.0e-100, 1.0])
+    @test H[1, 1] ≈ -2.0e200
+end
+
+@testitem "NegativeBinomial upper tail far above its mean" setup = [
+    NegBinExact,
+] begin
+    # The sum of P(k) for a slow law, where one tail is the sum of many terms.
+    for ratio in (1.5, 1.0e3, 1.0e7), y in (0, 3, 200, 200_000)
+        m = 1.0e-160
+        d = reparameterise(NegativeBinomial; mean = m, var = ratio * m)
+        q = 1 - 1 / ratio
+        q^y < 1.0e-250 && continue
+        ks = (y + 1):(y + ceil(Int, 40 * ratio))
+        length(ks) > 10^7 && continue
+        above = sum(k -> exp(k * log1p(-1 / ratio)) / k, ks)
+        log_r = log(m) - log(ratio - 1)
+        @test logccdf(d, y) ≈ log_r + log(above) rtol = 1.0e-11
+    end
+end
+
+@testitem "NegativeBinomial with too large an overdispersion" setup = [
+    NegBinExact,
+] begin
+    # The same limit for one law, for many and for a GLM.
+    using ReparameterisedDistributions: GLMDistribution
+    for (a, valid) in ((1.0e149, true), (1.0e151, false), (1.0e300, false))
+        for spread in ((; overdispersion = a), (; dispersion = inv(a)))
+            for m in ((; mean = 2.0), (; log_mean = 0.5))
+                build(m) = reparameterise(
+                    NegativeBinomial; m..., spread..., check_args = false
+                )
+                @test isfinite(logpdf(build(m), 3)) == valid
+                many = product_distribution(build(map(x -> [x, x], m)))
+                @test isfinite(logpdf(many, [3, 0])) == valid
+            end
+            glm = GLMDistribution(
+                NegativeBinomial, ones(2, 1), [0.5]; spread...,
+                check_args = false
+            )
+            @test isfinite(logpdf(glm, [3, 0])) == valid
+        end
+        for f in (logpdf, logccdf)
+            g = ForwardDiff.gradient(p -> f(by_a(p...), 3), [2.0, a])
+            @test all(isfinite, g)
+            @test valid || iszero(g)
+        end
+    end
+    # Past it the law is refused, and unchecked it scores as any that is not
+    # valid.
+    for a in (1.0e151, 1.0e300), m in ((; mean = 2.0), (; log_mean = 0.5)),
+            spread in ((; overdispersion = a), (; dispersion = inv(a)))
+
+        build(; k...) = reparameterise(NegativeBinomial; m..., spread..., k...)
+        @test_throws DomainError build()
+        d = build(; check_args = false)
+        @test logpdf(d, 3) == loglikelihood(d, [3, 0]) == -Inf
+        @test logcdf(d, 3) == logccdf(d, 3) == -Inf
+        @test cdf(d, 3) == ccdf(d, 3) == 0
+        for f in (mean, var, d -> quantile(d, 0.5), rand)
+            @test_throws DomainError f(d)
+        end
+    end
+end
+
 @testitem "NegativeBinomial outside its support or parameters" setup = [
     NegBinExact,
 ] begin

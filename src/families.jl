@@ -131,13 +131,17 @@ function valid_moments(
         ::Val{(:mean, :overdispersion)}, vals
     )
     mean, a = vals
-    return isfinite(mean) && isfinite(a) && mean >= 0 && a >= 0
+    return isfinite(mean) && mean >= 0 && _valid_overdispersion(a)
 end
+# Past the limit its square overflows, and the derivatives with it.
+_overdispersion_limit(a) = sqrt(floatmax(typeof(float(a)))) / 10_000
+_valid_overdispersion(a) = 0 <= a <= _overdispersion_limit(a)
 
 # NegativeBinomial by its variance or standard deviation. The variance is
 #   var = mean + a * mean^2
 # so it cannot be below the mean. At the mean this is the Poisson. The Enzyme
-# extension has a rule for it.
+# extension has a rule for it. At a tiny mean it can be past the limit above, or
+# overflow, and the law is worked out without it (see negbin.jl).
 _overdispersion(mean, var) = (var - mean) / mean / mean
 
 function to_native(::Type{NegativeBinomial}, ::Val{(:mean, :var)}, vals)
@@ -188,7 +192,7 @@ function valid_moments(
     return isfinite(mean) && mean >= 0 && _valid_dispersion(dispersion)
 end
 # An infinite dispersion is the Poisson.
-_valid_dispersion(r) = r > 0 && isfinite(1 / r)
+_valid_dispersion(r) = r > 0 && _valid_overdispersion(1 / r)
 
 # Counts by the log of their mean, which can be any real number, and -Inf for a
 # mean of 0.
@@ -202,7 +206,7 @@ function valid_moments(
         ::Type{NegativeBinomial}, ::Val{(:log_mean, :overdispersion)}, vals
     )
     log_mean, a = vals
-    return log_mean < Inf && isfinite(a) && a >= 0
+    return log_mean < Inf && _valid_overdispersion(a)
 end
 function parameter_support(
         ::Type{NegativeBinomial}, ::Val{(:log_mean, :overdispersion)}
