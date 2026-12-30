@@ -1,9 +1,6 @@
 # Families with no exact formula. They register `valid_moments` and `to_native`
 # like any other, and call `solve_moment` in `to_native` to solve their moment
 # equation. `valid_moments` must also exclude moments the solver cannot reach.
-#
-# The root-find itself comes from a package extension
-# (`_solve_moment_equation` below), so this package ships no solver.
 
 # --- Stripping AD wrapper types for the solve itself ------------------------
 #

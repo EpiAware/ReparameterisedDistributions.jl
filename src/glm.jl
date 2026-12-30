@@ -171,8 +171,8 @@ function _need_names(::Type{D}, names, o::NamedTuple) where {D}
     throw(ArgumentError("a $(D) GLM takes $(want), got $(join(keys(o), ", "))"))
 end
 
-_overdispersion(o::NamedTuple{(:overdispersion,)}) = o.overdispersion
-_overdispersion(o::NamedTuple{(:dispersion,)}) = inv(o.dispersion)
+_overdispersion(o::NamedTuple{(:overdispersion,)}) = float(o.overdispersion)
+_overdispersion(o::NamedTuple{(:dispersion,)}) = _from_dispersion(o.dispersion)
 
 # Whether the other parameters are valid. A reparameterised family judges them
 # together with the mean, so it accepts any here.

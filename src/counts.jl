@@ -107,46 +107,49 @@ end
 @inline function _joint_logpdf(
         ::_LawsWith{Poisson, (:log_mean,)}, y, eta::AbstractArray
     )
-    return _poisson_log(y, vec(eta))
+    return _poisson_log(y, _flat(eta))
 end
 @inline function _joint_logpdf(
         ::_LawsWith{Poisson, (:mean,)}, y, means::AbstractArray
     )
-    return _poisson_mean(y, vec(means))
+    return _poisson_mean(y, _flat(means))
 end
 # The spread is one number or an array of them.
 const _OneOrEach = Union{Real, AbstractArray{<:Real}}
-_flat(x::Real) = x
+# A parameter as the kernels take it: a number or a vector, with whole numbers
+# and fractions made floating point, as they are for a single law.
+_flat(x::Real) = float(x)
 _flat(x::AbstractArray) = vec(x)
+_flat(x::AbstractArray{<:Union{Integer, Rational}}) = vec(float(x))
 @inline function _joint_logpdf(
         ::_LawsWith{NegativeBinomial, (:mean, :overdispersion)}, y,
         means::AbstractArray, a::_OneOrEach
     )
-    return _negbin_mean(y, vec(means), _flat(a))
+    return _negbin_mean(y, _flat(means), _flat(a))
 end
 @inline function _joint_logpdf(
         ::_LawsWith{NegativeBinomial, (:dispersion, :mean)}, y, r::_OneOrEach,
         means::AbstractArray
     )
-    return _negbin_mean(y, vec(means), _from_dispersion.(_flat(r)))
+    return _negbin_mean(y, _flat(means), _from_dispersion.(_flat(r)))
 end
 @inline function _joint_logpdf(
         ::_LawsWith{NegativeBinomial, (:log_mean, :overdispersion)}, y,
         eta::AbstractArray, a::_OneOrEach
     )
-    return _negbin_log(y, vec(eta), _flat(a))
+    return _negbin_log(y, _flat(eta), _flat(a))
 end
 @inline function _joint_logpdf(
         ::_LawsWith{NegativeBinomial, (:dispersion, :log_mean)}, y,
         r::_OneOrEach, eta::AbstractArray
     )
-    return _negbin_log(y, vec(eta), _from_dispersion.(_flat(r)))
+    return _negbin_log(y, _flat(eta), _from_dispersion.(_flat(r)))
 end
 # Checked first, as the derivative at 0 would be `NaN`. -1 is not valid either.
 # One step for ReverseDiff, so that a replayed tape checks again.
 @inline function _from_dispersion(r)
     return _one_step((float(r),)) do (r,)
-        return _positive(r) ? _inverse(r) : -one(r)
+        return _valid_dispersion(primal(r)) ? _inverse(r) : -one(r)
     end
 end
 

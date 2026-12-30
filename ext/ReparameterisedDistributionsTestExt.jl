@@ -67,9 +67,8 @@ function test_reparameterisation(
         end
 
         # The conversion is inferred to a concrete distribution of the
-        # family, and never admits `nothing`. This invariant matters:
-        # a call site that bound a `Union{Nothing, D}`-typed
-        # conversion result gave a silently wrong reverse-mode gradient.
+        # family, and never admits `nothing`: Enzyme reverse mode can give a
+        # silently wrong gradient for a call that returns either.
         # `@inferred` on the density cannot see it — union-splitting
         # narrows the outer return type back to a concrete `Float64` on
         # every branch — so it is checked here, on the conversion itself.

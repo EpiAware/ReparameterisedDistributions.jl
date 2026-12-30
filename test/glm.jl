@@ -305,6 +305,27 @@ end
     )
 end
 
+@testitem "GLM by overdispersion or dispersion at its limits" begin
+    using ReparameterisedDistributions, Distributions
+    using ReparameterisedDistributions: GLMDistribution
+    glm(beta; kw...) = GLMDistribution(
+        NegativeBinomial, [1 0; 0 1], beta; kw...
+    )
+    y = [1, 2]
+    poisson = sum(logpdf.(Poisson.(exp.([1, 2])), y))
+    for beta in ([1, 2], [1.0, 2.0])
+        @test logpdf(glm(beta; overdispersion = 0), y) ≈ poisson
+        @test logpdf(glm(beta; dispersion = Inf), y) ≈ poisson
+        @test logpdf(glm(beta; overdispersion = 1), y) ≈
+            logpdf(glm(beta; dispersion = 1.0), y)
+        for r in (0, -1, -Inf, NaN, 1.0e-320)
+            @test_throws DomainError glm(beta; dispersion = r)
+            d = glm(beta; dispersion = r, check_args = false)
+            @test logpdf(d, y) == -Inf
+        end
+    end
+end
+
 @testitem "GLM rand rejects invalid parameters" setup = [GLMData] begin
     normal = GLMDistribution(Normal, X, beta; sd = -1.0, check_args = false)
     @test_throws DomainError rand(normal)

@@ -224,6 +224,47 @@ end
     )
 end
 
+@testitem "many counts at whole-number parameters" setup = [ManyCounts] begin
+    y = [1, 2]
+    whole = ([3, 4], [3 // 1, 4 // 1])
+    for name in (:mean, :log_mean), at in (whole..., [3.0, 4.0])
+        for spread in (:overdispersion, :dispersion),
+                s in (0, 1, 1 // 2, 0.5, [1, 2], [1 // 2, 2 // 1], [0.5, 2.0])
+            spread == :dispersion && s === 0 && continue
+            laws = reparameterise(NegativeBinomial; name => at, spread => s)
+            @test (@inferred logpdf(product_distribution(laws), y)) ≈
+                sum(logpdf.(laws, y))
+        end
+        laws = reparameterise(Poisson; name => at)
+        @test (@inferred logpdf(product_distribution(laws), y)) ≈
+            sum(logpdf.(laws, y))
+    end
+end
+
+@testitem "an infinite dispersion is a Poisson" setup = [ManyCounts] begin
+    y, means = [1, 2], [3.0, 4.0]
+    for m in ((; mean = means), (; log_mean = log.(means)))
+        for r in (Inf, [Inf, Inf], [Inf, 1.0])
+            laws = reparameterise(NegativeBinomial; m..., dispersion = r)
+            poisson = logpdf.(Poisson.(means), y)
+            r isa Real || isinf(r[2]) || (poisson[2] = logpdf(laws[2], y[2]))
+            @test logpdf(product_distribution(laws), y) ≈ sum(poisson)
+            @test sum(logpdf.(laws, y)) ≈ sum(poisson)
+        end
+        # Not valid: a negative one, and one whose reciprocal overflows.
+        for r in (-Inf, 1.0e-320)
+            @test_throws DomainError reparameterise(
+                NegativeBinomial; m..., dispersion = r
+            )
+            laws = reparameterise(
+                NegativeBinomial; m..., dispersion = r, check_args = false
+            )
+            @test logpdf(product_distribution(laws), y) == -Inf
+            @test sum(logpdf.(laws, y)) == -Inf
+        end
+    end
+end
+
 @testitem "many counts at impossible values" setup = [ManyCounts] begin
     y = [2, 0, 1]
     for kw in (
