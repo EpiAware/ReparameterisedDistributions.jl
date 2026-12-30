@@ -468,8 +468,10 @@ end
                 # The slope by the variance is far below the other.
                 @test g[2] ≈ by[2] rtol = 1.0e-9 atol = 1.0e-17
                 a = (v - m) / m^2
-                a < 1.0e150 &&
-                    @test f(by_a(m, a), y) ≈ value rtol = 1.0e-11 atol = 1.0e-300
+                if a < 1.0e150
+                    got = f(by_a(m, a), y)
+                    @test got ≈ value rtol = 1.0e-11 atol = 1.0e-300
+                end
                 @test f(by_sd(m, sqrt(v)), y) ≈ value rtol = 1.0e-11 atol =
                     1.0e-300
             end
