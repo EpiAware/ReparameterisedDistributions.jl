@@ -251,16 +251,19 @@ module ADFixtures
         end
     end
 
-    # Each tail, on both sides of the mean, and its log.
-    # Beside its variance, a mean can be tiny.
-    function _nbinom_spread_tails(θ, counts)
+    # By the log of the mean, as finite differences cannot step from a tiny one.
+    function _nbinom_tiny_loglik(θ, counts)
+        return _nbinom_meanvar_loglik([exp(θ[1]), θ[2]], counts)
+    end
+    function _nbinom_tiny_tails(θ, counts)
         d = reparameterise(
-            NegativeBinomial; mean = θ[1], var = θ[2], check_args = false
+            NegativeBinomial; mean = exp(θ[1]), var = θ[2], check_args = false
         )
         return sum(counts) do y
             logccdf(d, y) + ccdf(d, y) + logpdf(truncated(d; lower = 1), y + 1)
         end
     end
+    # Each tail, on both sides of the mean, and its log.
     function _nbinom_tails(θ, counts)
         d = reparameterise(
             NegativeBinomial; mean = θ[1], overdispersion = θ[2],
@@ -753,11 +756,11 @@ module ADFixtures
             [
                 (
                     "NegativeBinomial(mean, var) $name at a mean of $m", f,
-                    [m, 1.0], counts,
+                    [log(m), 1.0], counts,
                 )
                     for m in (1.0e-20, 1.0e-90, 1.0e-200) for (name, f) in (
-                        ("loglik", _nbinom_meanvar_loglik),
-                        ("tails", _nbinom_spread_tails),
+                        ("loglik", _nbinom_tiny_loglik),
+                        ("tails", _nbinom_tiny_tails),
                     )
             ]...,
             (

@@ -463,8 +463,8 @@ pdf(d::_NegBinWrapper, y::Real) = exp(logpdf(d, y))
 #
 #   P(y) = q^y / (a * y) for y > 0, where q = 1 - mean / var
 #
-# with nearly all the mass at 0. Past the limit on `a` this is exact to rounding,
-# and it needs only the logs of the mean and of the excess var - mean.
+# with nearly all the mass at 0. Past the limit on `a` this is exact to
+# rounding, and it needs only the logs of the mean and of the excess var - mean.
 
 _mean_var(::Val{(:mean, :var)}, vals) = vals
 _mean_var(::Val{(:mean, :sd)}, vals) = (first(vals), last(vals)^2)
@@ -480,22 +480,25 @@ end
 # log(1 + exp(x)), whose derivatives do not overflow.
 _softplus(x) = x > 0 ? x + log1p(exp(-x)) : log1p(exp(x))
 
-function _limit_logpdf(y, log_mean, log_excess)
-    log_r = 2 * log_mean - log_excess
-    iszero(y) && return -exp(log_r) * _softplus(log_excess - log_mean)
-    return log_r - log(oftype(log_r, y)) - y * _softplus(log_mean - log_excess)
-end
 function _negbin_by_spread(names, vals, y)
     _is_past_limit(names, vals) ||
         return _negbin_loglik(y, _mean_overdispersion(names, vals)...)
     log_mean, log_excess = _log_mean_excess(names, vals)
     T = _negbin_type(log_mean, log_excess, eltype(y))
-    total = zero(T)
-    for yi in y
-        _is_count(yi) || return convert(T, -Inf)
-        total += convert(T, _limit_logpdf(yi, log_mean, log_excess))
-    end
-    return total
+    valid, zeros, above, total, logs = _limit_counts(y)
+    valid || return convert(T, -Inf)
+    log_r = 2 * log_mean - log_excess
+    at_zero = -exp(log_r) * _softplus(log_excess - log_mean)
+    above_zero = above * log_r - total * _softplus(log_mean - log_excess) - logs
+    return convert(T, zeros * at_zero + above_zero)
+end
+# Whether the counts are valid, how many are 0 and how many above, and the sums
+# of the counts and of their logs. Apart, as Enzyme crashes on counts in a
+# global constant when they are checked twice in one function.
+@noinline function _limit_counts(y)
+    zeros = count(iszero, y)
+    logs = sum(k -> log(max(k, one(k))), y; init = 0.0)
+    return all(_is_count, y), zeros, length(y) - zeros, sum(y; init = 0), logs
 end
 
 # log P(Y > y) = log(sum of P(k) for k > y). With `x` the log of
