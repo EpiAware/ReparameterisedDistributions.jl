@@ -453,8 +453,11 @@ end
     by_var(m, v) = reparameterise(NegativeBinomial; mean = m, var = v)
     by_sd(m, sd) = reparameterise(NegativeBinomial; mean = m, sd)
     setprecision(BigFloat, 4000) do
-        for m in (1.0e-10, 1.0e-20, 1.0e-70, 1.0e-90, 1.0e-120, 1.0e-200),
-                v in (1.0, 25.0), y in (0, 1, 3, 60)
+        means = (
+            1.0e-3, 1.0e-6, 1.0e-7, 1.0e-8, 1.0e-10, 1.0e-20, 1.0e-70, 1.0e-90,
+            1.0e-120, 1.0e-200,
+        )
+        for m in means, v in (1.0, 25.0), y in (0, 1, 3, 5, 60)
             log_p(m, v) = log(first(terms(y, m, v)))
             log_above(m, v) = log(1 - last(terms(y, m, v)))
             for (f, exact) in ((logpdf, log_p), (logccdf, log_above))
@@ -464,6 +467,9 @@ end
                 @test g ≈ by rtol = 1.0e-10 atol = 1.0e-17
                 # The slope by the variance is far below the other.
                 @test g[2] ≈ by[2] rtol = 1.0e-9 atol = 1.0e-17
+                a = (v - m) / m^2
+                a < 1.0e150 &&
+                    @test f(by_a(m, a), y) ≈ value rtol = 1.0e-11 atol = 1.0e-300
                 @test f(by_sd(m, sqrt(v)), y) ≈ value rtol = 1.0e-11 atol =
                     1.0e-300
             end
