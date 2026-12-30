@@ -302,7 +302,7 @@ end
 # alone are worked out once.
 function _negbin_sum(link::L, y, x, par) where {L}
     T = _negbin_type(one(eltype(x)), par, eltype(y))
-    (_nonnegative(par) && _valid_counts(link, y, x)) || return convert(T, -Inf)
+    (_valid_spread(par) && _valid_counts(link, y, x)) || return convert(T, -Inf)
     a, total, largest = convert(T, par), zero(T), maximum(y; init = 0)
     start, R = _stirling_error(a), typeof(primal(a))
     if _has_table(largest, length(y), R)
@@ -340,7 +340,7 @@ end
 function _negbin_sum_grad(link::L, y, x, par) where {L}
     T = _negbin_type(one(eltype(x)), par, eltype(y))
     g = zeros(T, length(x))
-    (_nonnegative(par) && _valid_counts(link, y, x)) ||
+    (_valid_spread(par) && _valid_counts(link, y, x)) ||
         return convert(T, -Inf), g, zero(T)
     a, total, largest = convert(T, par), zero(T), maximum(y; init = 0)
     g_a = zero(T)
@@ -432,7 +432,7 @@ function _gamma_pair(z)
         _stirling_error(w), l - w / 2 - w^2 * _stirling_error_slope(w)
 end
 
-_valid_spreads(y, as) = length(as) == length(y) && all(_nonnegative, as)
+_valid_spreads(y, as) = length(as) == length(y) && all(_valid_spread, as)
 
 function _saddle_and_slopes(link::L, y, x, a, ::Type{T}) where {L, T}
     log_p = _saddle(link, y, x, a, _stirling_error(a), T)

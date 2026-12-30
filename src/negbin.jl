@@ -214,6 +214,19 @@ function _fraction_above(y, mean, a)
     return (1 + a * mean) * _continued_fraction(odd, even, extra)
 end
 
+# P(Y > y) at a large overdispersion, where nearly all the mass is at 0 and
+# 1 - P(Y <= y) would lose its digits: 1 - P(0), less P(1), ..., P(y).
+function _sum_above(y, mean, a)
+    m = a * mean
+    rest = log1p(m) / a
+    term, total = exp(-rest), zero(m)
+    for k in 1:Int(y)
+        term *= mean * (1 + (k - 1) * a) / (k * (1 + m))
+        total += term
+    end
+    return -expm1(-rest) - total
+end
+
 # The log of one tail at the count `y`, and whether it is the lower one:
 # log P(Y <= y) below the mean and log P(Y > y) above it, so that a small
 # probability keeps its digits. Far below a * mean the upper tail is not small
@@ -226,6 +239,9 @@ function _negbin_tail(y, mean, a, ::Type{T}) where {T}
     # either, and for a small count the sum below is quicker than its fraction.
     near = y <= 100 && (y - mean)^2 <= 16 * mean * (1 + m)
     below = y < mean || y < 1 || y < 0.03 * m || near
+    if below && a > 1000 && y <= 100_000
+        return false, convert(T, log(_sum_above(y, mean, a)))
+    end
     if below
         log_p = m <= 1 || y <= 100 ? log_pdf(y) + log(_sum_below(y, mean, a)) :
             log_pdf(y + 1) + log(_fraction_below(y, mean, a))
@@ -243,6 +259,11 @@ _log1mexp(x) = x > -0.7 ? log(-expm1(x)) : log1p(-exp(x))
 # --- The wrapper's methods, for both registered names ------------------------
 
 const _NegBinWrapper = Reparameterised{NegativeBinomial}
+const _NegBinBySpread = Union{
+    Reparameterised{NegativeBinomial, (:mean, :sd)},
+    Reparameterised{NegativeBinomial, (:mean, :var)},
+}
+_names(::Reparameterised{D, names}) where {D, names} = Val(names)
 
 # The mean and overdispersion. The conversion can overflow at invalid
 # parameters, where its derivative would be `NaN`. They give a constant -1
@@ -303,7 +324,8 @@ _steps(f::F, ::Val{N}, args::Tuple) where {F, N} = f(args)::NTuple{N, Any}
 # Checked on plain numbers, as in `_valid`. The GLMs use these too.
 _nonnegative(x) = isfinite(primal(x)) && primal(x) >= 0
 _positive(x) = isfinite(primal(x)) && primal(x) > 0
-_valid_negbin(mean, a) = _nonnegative(mean) && _nonnegative(a)
+_valid_negbin(mean, a) = _nonnegative(mean) && _valid_spread(a)
+_valid_spread(a) = _valid_overdispersion(primal(a))
 
 # The type of the result, which an integer count leaves as the parameters'.
 _negbin_type(mean, a, ::Type{<:Integer}) = typeof(mean * a)
@@ -408,7 +430,7 @@ function _negbin_by_log(names::_NegBinLogNames, vals, y)
     eta = _log_mean(names, vals)
     primal(mean) > 0 && primal(eta) < 34 && return _negbin_loglik(y, mean, a)
     T = _negbin_type(mean, a, eltype(y))
-    _nonnegative(a) && primal(eta) < Inf || return convert(T, -Inf)
+    _valid_spread(a) && primal(eta) < Inf || return convert(T, -Inf)
     total, start = zero(T), _stirling_error(a)
     for yi in y
         _is_count(yi) && (iszero(yi) || primal(eta) > -Inf) ||
@@ -425,11 +447,88 @@ for (f, Y) in ((:logpdf, :Real), (:loglikelihood, :(AbstractArray{<:Real})))
         Val(names) isa _NegBinLogNames && return _one_step(d.vals) do vals
             return _negbin_by_log(Val(names), vals, y)
         end
+        Val(names) isa _NegBinSpread && return _one_step(d.vals) do vals
+            return _negbin_by_spread(Val(names), vals, y)
+        end
         return _from_mean((mean, a) -> _negbin_loglik(y, mean, a), d)
     end
 end
 
 pdf(d::_NegBinWrapper, y::Real) = exp(logpdf(d, y))
+
+# --- A tiny mean beside its variance -----------------------------------------
+#
+# The overdispersion a = (var - mean) / mean^2 is then huge or overflows. As
+# 1 / a goes to 0 the law tends to
+#
+#   P(y) = q^y / (a * y) for y > 0, where q = 1 - mean / var
+#
+# with nearly all the mass at 0. Past the limit on `a` this is exact to rounding,
+# and it needs only the logs of the mean and of the excess var - mean.
+
+_mean_var(::Val{(:mean, :var)}, vals) = vals
+_mean_var(::Val{(:mean, :sd)}, vals) = (first(vals), last(vals)^2)
+function _is_past_limit(names, vals)
+    at = map(_constant, vals)
+    return _valid(NegativeBinomial, names, at) &&
+        !_valid_overdispersion(_overdispersion(names, at))
+end
+function _log_mean_excess(names, vals)
+    mean, var = _mean_var(names, vals)
+    return _log_mean_of(mean), _log_mean_of(var - mean)
+end
+# log(1 + exp(x)), whose derivatives do not overflow.
+_softplus(x) = x > 0 ? x + log1p(exp(-x)) : log1p(exp(x))
+
+function _limit_logpdf(y, log_mean, log_excess)
+    log_r = 2 * log_mean - log_excess
+    iszero(y) && return -exp(log_r) * _softplus(log_excess - log_mean)
+    return log_r - log(oftype(log_r, y)) - y * _softplus(log_mean - log_excess)
+end
+function _negbin_by_spread(names, vals, y)
+    _is_past_limit(names, vals) ||
+        return _negbin_loglik(y, _mean_overdispersion(names, vals)...)
+    log_mean, log_excess = _log_mean_excess(names, vals)
+    T = _negbin_type(log_mean, log_excess, eltype(y))
+    total = zero(T)
+    for yi in y
+        _is_count(yi) || return convert(T, -Inf)
+        total += convert(T, _limit_logpdf(yi, log_mean, log_excess))
+    end
+    return total
+end
+
+# log P(Y > y) = log(sum of P(k) for k > y). With `x` the log of
+# q / (1 - q), the sum of q^k / k has the derivative q^(y + 1) by `x`. So the
+# sum is worked out on plain numbers, and its first two derivatives come from
+# those of its log, `h` and `h * ((y + 1) * (1 - q) - h)`.
+function _limit_logccdf(y, log_mean, log_excess)
+    x = log_excess - log_mean
+    at = _constant(x)
+    rate = _softplus(-at)
+    ratio = _limit_sum(y, at, rate)
+    h, step = inv(ratio), x - at
+    bend = h * ((y + 1) * -expm1(-rate) - h)
+    return 2 * log_mean - log_excess - (y + 1) * rate + log(ratio) +
+        step * (h + step * bend / 2)
+end
+# The sum over k > y of q^k / k, divided by q^(y + 1), where q = exp(-rate).
+function _limit_sum(y, x, rate)
+    if y * rate < 1 && y <= 100_000
+        below = sum(k -> exp(-k * rate) / k, 1:Int(y); init = zero(rate))
+        return (_softplus(x) - below) * exp((y + 1) * rate)
+    end
+    # An integral when the terms change slowly.
+    middle = y + one(rate) / 2
+    rate < 1.0e-5 && return exp(rate / 2) * expintx(rate * middle)
+    total, term, k = zero(rate), one(rate), y + 1
+    while term > eps(rate) * total * k / 100
+        total += term / k
+        term *= exp(-rate)
+        k += 1
+    end
+    return total
+end
 
 # A Poisson by its mean, for one count or several, as
 # y * log(mean) - mean - log(y!).
@@ -487,6 +586,19 @@ for (f, lower, small, large) in (
     @eval function $f(d::_NegBinWrapper, x::Real)
         return _from_mean((mean, a) -> $kernel(x, mean, a), d)
     end
+    @eval function $f(d::_NegBinBySpread, x::Real)
+        names = _names(d)
+        return _one_step(d.vals) do vals
+            _is_past_limit(names, vals) ||
+                return $kernel(x, _mean_overdispersion(names, vals)...)
+            log_mean, log_excess = _log_mean_excess(names, vals)
+            # Off the support the parameters do not matter.
+            0 <= x < Inf || return $kernel(x, exp(log_mean), zero(log_mean))
+            log_p = _limit_logccdf(floor(x), log_mean, log_excess)
+            T = _negbin_type(log_mean, log_excess, typeof(x))
+            return convert(T, $(lower ? large : small)(log_p))
+        end
+    end
 end
 
 # The native quantile where the native parameters hold the law. Closer to a
@@ -496,6 +608,8 @@ function quantile(d::_NegBinWrapper, q::Real)
     _valid(d) || native(d)
     0 <= q < 1 || throw(DomainError(q, "the quantile needs 0 <= q < 1"))
     mean, a = map(primal, _mean_overdispersion(d))
+    # Past the limit all but 1e-29 of the mass is at 0.
+    _valid_overdispersion(a) || return 0
     _native_holds(inv(a), mean) && return quantile(native(d), q)
     x = mean + (quantile(Poisson(mean), q) - mean) * sqrt(1 + a * mean)
     high = max(round(Int, x), 0)
@@ -535,6 +649,10 @@ function var(d::_NegBinWrapper)
     mean, a = _mean_overdispersion(d)
     return mean + a * mean^2
 end
+function var(d::_NegBinBySpread)
+    _valid(d) || native(d)
+    return last(_mean_var(_names(d), d.vals))
+end
 function mode(d::_NegBinWrapper)
     _valid(d) || native(d)
     mean, a = _mean_overdispersion(d)
@@ -544,7 +662,8 @@ modes(d::_NegBinWrapper) = [mode(d)]
 function skewness(d::_NegBinWrapper)
     _valid(d) || native(d)
     mean, a = _mean_overdispersion(d)
-    return (1 + 2 * a * mean) / sqrt(mean * (1 + a * mean))
+    ratio = 1 + a * mean
+    return (2 - inv(ratio)) * sqrt(ratio / mean)
 end
 function kurtosis(d::_NegBinWrapper)
     _valid(d) || native(d)
@@ -554,6 +673,7 @@ end
 function Base.rand(rng::AbstractRNG, d::_NegBinWrapper)
     _valid(d) || native(d)
     mean, a = _mean_overdispersion(d)
+    _valid_spread(a) || return 0
     r, scale = inv(a), a * mean
     # Too small an overdispersion to invert is a Poisson.
     rate = isfinite(r) && scale > 0 ? rand(rng, Gamma(r, scale)) : mean

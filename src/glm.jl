@@ -177,7 +177,7 @@ _overdispersion(o::NamedTuple{(:dispersion,)}) = _from_dispersion(o.dispersion)
 # Whether the other parameters are valid. A reparameterised family judges them
 # together with the mean, so it accepts any here.
 function _valid_others(::Type{<:NegativeBinomial}, o)
-    return _nonnegative(_overdispersion(o))
+    return _valid_spread(_overdispersion(o))
 end
 _valid_others(::Type{<:Normal}, o) = _positive(o.sd)
 _valid_others(::Type, o) = true
