@@ -468,10 +468,9 @@ end
                 # The slope by the variance is far below the other.
                 @test g[2] ≈ by[2] rtol = 1.0e-9 atol = 1.0e-17
                 a = (v - m) / m^2
-                if a < 1.0e150
-                    got = f(by_a(m, a), y)
-                    @test got ≈ value rtol = 1.0e-11 atol = 1.0e-300
-                end
+                # Given directly, so large an overdispersion is not valid.
+                want = a < 1.0e150 ? value : -Inf
+                @test f(by_a(m, a), y) ≈ want rtol = 1.0e-11 atol = 1.0e-300
                 @test f(by_sd(m, sqrt(v)), y) ≈ value rtol = 1.0e-11 atol =
                     1.0e-300
             end
@@ -534,9 +533,26 @@ end
             )
             @test isfinite(logpdf(glm, [3, 0])) == valid
         end
-        g = ForwardDiff.gradient(p -> logpdf(by_a(p...), 3), [2.0, a])
-        @test all(isfinite, g)
-        @test valid || iszero(g)
+        for f in (logpdf, logccdf)
+            g = ForwardDiff.gradient(p -> f(by_a(p...), 3), [2.0, a])
+            @test all(isfinite, g)
+            @test valid || iszero(g)
+        end
+    end
+    # Past it the law is refused, and unchecked it scores as any that is not
+    # valid.
+    for a in (1.0e151, 1.0e300), m in ((; mean = 2.0), (; log_mean = 0.5)),
+            spread in ((; overdispersion = a), (; dispersion = inv(a)))
+
+        build(; k...) = reparameterise(NegativeBinomial; m..., spread..., k...)
+        @test_throws DomainError build()
+        d = build(; check_args = false)
+        @test logpdf(d, 3) == loglikelihood(d, [3, 0]) == -Inf
+        @test logcdf(d, 3) == logccdf(d, 3) == -Inf
+        @test cdf(d, 3) == ccdf(d, 3) == 0
+        for f in (mean, var, d -> quantile(d, 0.5), rand)
+            @test_throws DomainError f(d)
+        end
     end
 end
 
