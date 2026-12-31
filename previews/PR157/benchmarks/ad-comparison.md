@@ -77,7 +77,7 @@ end;
 
 ## Benchmark
 
-`DifferentiationInterfaceTest.benchmark_differentiation` measures every (backend, scenario) pair the registry supports. Where the package's benchmark suite already measures those pairs, this page renders that run's published results. Otherwise it measures them itself while the docs build runs. Combinations declared broken or skipped in the registry are excluded from their backend's rows. They show up as reduced scenario coverage in the `Scenarios` column below, rather than as timings of gradients that are wrong or crash. The figures are the prepared per-call cost. Each is the fastest of the recorded samples, whether this build measured it or read it from the benchmark run. DifferentiationInterface prepares each backend once, recording a tape for ReverseDiff and compiling a rule for Enzyme and Mooncake. We time the reused operator, so that one-off preparation is excluded. Where this build measures them, garbage collection is paused inside each timed sample, so timings exclude it. Bytes allocated are still reported. This matches repeated use such as an MCMC run, where preparation is amortised over many gradient calls. Each backend's time and allocations are then divided by the baseline backend's value on the same scenario. The baseline (ForwardDiff wherever the registry has it) sits at 1.0 by construction. Values below 1.0 are faster (or lighter), and values above 1.0 are slower (or heavier). Timings use short per-measurement budgets so the page stays cheap to build. Treat small differences as indicative rather than exact.
+`DifferentiationInterfaceTest.benchmark_differentiation` measures each backend on each timed scenario it supports. A package may time only a selection of its scenarios, which this page then says, while the gradient tests still cover them all. Where the package's benchmark suite already measures those pairs, this page renders that run's published results. Otherwise it measures them itself while the docs build runs. Combinations declared broken or skipped in the registry are excluded from their backend's rows. They show up as reduced scenario coverage in the `Scenarios` column below, rather than as timings of gradients that are wrong or crash. The figures are the prepared per-call cost. Each is the fastest of the recorded samples, whether this build measured it or read it from the benchmark run. DifferentiationInterface prepares each backend once, recording a tape for ReverseDiff and compiling a rule for Enzyme and Mooncake. We time the reused operator, so that one-off preparation is excluded. Where this build measures them, garbage collection is paused inside each timed sample, so timings exclude it. Bytes allocated are still reported. This matches repeated use such as an MCMC run, where preparation is amortised over many gradient calls. Each backend's time and allocations are then divided by the baseline backend's value on the same scenario. The baseline (ForwardDiff wherever the registry has it) sits at 1.0 by construction. Values below 1.0 are faster (or lighter), and values above 1.0 are slower (or heavier). Timings use short per-measurement budgets so the page stays cheap to build. Treat small differences as indicative rather than exact.
 Show benchmark code
 
 ```julia
@@ -393,13 +393,13 @@ have_data ? markdown_table(with_crashes(summarise(rel, n_total))) :
 
 | Backend                | Relative time | Relative allocations | Scenarios |
 |:---------------------- | -------------:| --------------------:| ---------:|
-| Enzyme forward         |          0.99 |                 1.53 |     96/96 |
+| Enzyme forward         |          0.97 |                 1.53 |     96/96 |
 | ForwardDiff            |           1.0 |                  1.0 |     96/96 |
-| Enzyme reverse         |           1.3 |                 1.54 |     96/96 |
-| Mooncake reverse       |          2.22 |                 1.67 |     96/96 |
-| Mooncake forward       |          4.87 |                 5.81 |     96/96 |
-| ReverseDiff (compiled) |         10.15 |                 18.3 |     96/96 |
-| ReverseDiff (tape)     |         10.21 |                 18.3 |     96/96 |
+| Enzyme reverse         |          1.37 |                 1.54 |     96/96 |
+| Mooncake reverse       |          2.15 |                 1.67 |     96/96 |
+| Mooncake forward       |          4.72 |                 5.81 |     96/96 |
+| ReverseDiff (tape)     |         10.25 |                 18.3 |     96/96 |
+| ReverseDiff (compiled) |         10.36 |                 18.3 |     96/96 |
 
 ### Spread across scenarios
 
@@ -465,28 +465,32 @@ fig_relative
 
 ### Per scenario
 
-The same data with one point per scenario, so individual outliers show rather than being summarised. Scenarios are on the horizontal axis and relative cost is on the vertical axis (log scale). Backends are coloured, and the plot is faceted by metric.
+The same data with one point per scenario, so individual outliers show rather than being summarised. Scenarios are on the vertical axis and relative cost is on the horizontal axis (log scale). Backends are coloured, and the plot is faceted by metric.
 Show plotting code
 
 ```julia
+# Scenarios run down the vertical axis, so long names stay readable, and the
+# figure grows with their number.
+scenario_height = max(500, 150 + 20 * length(unique(plot_df.scenario)))
+
 # As above, the axes are skipped entirely when nothing was measured.
 fig_scenarios = if have_data
     draw(
         data(plot_df) *
             mapping(
-            :scenario => "",
             :value => "Cost relative to $baseline",
+            :scenario => "",
             color = :family => "Backend family",
             marker = :mode => "Mode",
             col = :metric => sorter(metric_order)
         ) *
             visual(Scatter, markersize = 11);
-        figure = (size = (1600, 800),),
-        axis = (yscale = log10, xticklabelrotation = pi / 4),
-        facet = (; linkyaxes = :none)
+        figure = (size = (1400, scenario_height),),
+        axis = (xscale = log10, yreversed = true),
+        facet = (; linkxaxes = :none)
     )
 else
-    fig = Figure(size = (1600, 800))
+    fig = Figure(size = (1400, scenario_height))
     Label(fig[1, 1], no_data_text; tellwidth = false)
     fig
 end;

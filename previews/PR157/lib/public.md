@@ -67,7 +67,7 @@ link and `Bernoulli` with the logit link are fast. They follow Stan's
 - `X`: the covariates, one row per observation; a sparse matrix works too.
 - `beta`: the coefficients, one per column of `X`.
 
-# Keyword arguments
+# Keyword Arguments
 - `link`: `log`, `identity` or `logit`; the usual link by default for the four
   fast families, and required for any other.
 - `intercept`: `0` by default.
@@ -203,12 +203,14 @@ ignored. The keywords can be in any order.
 
 # Arguments
 - `dist_or_type`: the native family to wrap, as a type or an instance.
+
+# Keyword Arguments
 - `check_args`: whether to reject invalid parameters at construction, `true` by
   default. Turn it off for a sampler that can propose invalid parameters.
   `logpdf`, `logcdf`, `logccdf` and `loglikelihood` are then `-Inf`, and `pdf`,
   `cdf` and `ccdf` are `0`. Everything else, such as `mean`, `quantile` and
   `rand`, raises an error.
-- `alt_params`: the alternative parameters, as keywords.
+- `alt_params`: the alternative parameters.
 
 A parameter can be an array, such as a vector of means. The result is then an
 array of distributions, one for each element, that share the parameters given as
@@ -264,6 +266,8 @@ would not.
 # Arguments
 - `d`: the distribution to rescale.
 - `factor`: the multiplicative factor applied to `parameter`.
+
+# Keyword Arguments
 - `parameter`: the registered name to scale. Defaults to `:mean`.
 - `check_args`: forwarded to the rebuilt wrapper; see [`reparameterise`](@ref).
 
@@ -355,6 +359,8 @@ it with `using Test`. Calling it without `Test` loaded raises.
 - `names`: the alternative parameter names, as a tuple of `Symbol`s, in the
   order they are registered under.
 - `vals`: valid alternative parameter values, in `names` order.
+
+# Keyword Arguments
 - `invalid`: alternative parameter tuples that must be rejected. Empty by
   default, but passing at least one is what checks that the family's guard
   actually guards.
