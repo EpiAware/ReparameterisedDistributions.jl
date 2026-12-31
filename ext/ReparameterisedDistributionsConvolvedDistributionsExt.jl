@@ -10,7 +10,8 @@ using ReparameterisedDistributions: Reparameterised, _valid, native
 has_native_law(d::Reparameterised) = _valid(d)
 native_law(d::Reparameterised) = native(d)
 
-# Its own density is as fast, and holds next to a Poisson, where `native` raises.
+# Its own density is as fast, and holds next to a Poisson, where `native`
+# raises.
 has_native_law(::Reparameterised{NegativeBinomial}) = nothing
 
 end
