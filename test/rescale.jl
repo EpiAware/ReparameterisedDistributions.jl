@@ -34,11 +34,11 @@ end
     @test params(scaled)[2] ≈ 4.0
 end
 
-@testitem "rescale: an unsupported parameter throws DomainError" begin
+@testitem "rescale: an unsupported parameter throws ArgumentError" begin
     using Distributions
 
     d = reparameterise(LogNormal; mean = 8.0, sd = 2.0)
-    @test_throws DomainError rescale(d, 2.0; parameter = :variance)
+    @test_throws ArgumentError rescale(d, 2.0; parameter = :variance)
 end
 
 @testitem "rescale: a native (unwrapped) distribution throws ArgumentError" begin

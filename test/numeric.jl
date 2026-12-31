@@ -1,21 +1,5 @@
-# The numeric seam (src/numeric.jl) and its one registered family,
-# `Weibull(mean, sd)` (src/families.jl). Unlike every other family in
-# test/families.jl, this conversion is a solver-backed root-find rather than
-# exact algebra, so these tests exercise the seam itself — `solve_moment`,
-# the implicit-function-theorem correction, the three ways a solve fails
-# cleanly — and not just the Weibull maths.
-#
-# `using Distributions` is enough to load the Roots extension: Distributions
-# hard-depends on Roots, so `Base.loaded_modules` already contains it by the
-# time any test file runs, and Julia's extension mechanism triggers on that
-# regardless of who loaded it. No test here needs an explicit `using Roots`.
-
-@testitem "Weibull(mean, sd): the extension actually loads" begin
-    ext = Base.get_extension(
-        ReparameterisedDistributions, :ReparameterisedDistributionsRootsExt
-    )
-    @test ext !== nothing
-end
+# The conversions with no exact formula: `Weibull(mean, sd)` (src/families.jl),
+# and `solve_moment` (src/numeric.jl) for families registered elsewhere.
 
 @testitem "Weibull(mean, sd): moment recovery sweep" begin
     using Distributions
@@ -184,7 +168,7 @@ end
     @test logpdf(d, 5.0) == -Inf
     @test pdf(d, 5.0) == 0.0
 
-    # The `_restype` contract: an invalid point comes back as the
+    # An invalid point comes back as the
     # wrapper's own element type, so a Float32 wrapper returns `-Inf32`
     # rather than widening under AD.
     d32 = reparameterise(
@@ -251,30 +235,6 @@ end
         @test occursin("did not converge", msg)
         @test occursin("residual", msg)
         @test occursin("tolerance", msg)
-    end
-end
-
-@testitem "No solver backend loaded: the stub's own error" begin
-    # The realistic "no extension loaded" path cannot be produced
-    # in-process: `using Distributions` already loads Roots (it is a hard
-    # Distributions dependency), which triggers
-    # `ReparameterisedDistributionsRootsExt` regardless of who asked for
-    # it, so the extension is always active by the time any test runs.
-    # This asserts directly on the stub method instead, with argument
-    # types (`Nothing, Nothing`) that only the core's generic
-    # `(f, lo, hi)` method — not the extension's `(f, lo::Real, hi::Real)`
-    # — can match.
-    @test_throws ArgumentError ReparameterisedDistributions._solve_moment_equation(
-        identity, nothing, nothing
-    )
-    try
-        ReparameterisedDistributions._solve_moment_equation(
-            identity, nothing, nothing
-        )
-    catch e
-        msg = sprint(showerror, e)
-        @test occursin("Roots", msg)
-        @test occursin("ReparameterisedDistributionsRootsExt", msg)
     end
 end
 
@@ -369,8 +329,7 @@ end
     @inferred reparameterise(Weibull; mean = 8.0f0, sd = 3.0f0)
 
     # A Float32 wrapper must convert to a Float32 native distribution, not
-    # silently widen — that would break the `_restype` contract that makes
-    # `-Inf` come back as the tracked type.
+    # silently widen, so that `-Inf` comes back as the tracked type.
     d32 = reparameterise(Weibull; mean = 8.0f0, sd = 3.0f0)
     @test native(d32) isa Weibull{Float32}
 end
@@ -406,10 +365,7 @@ end
     d = reparameterise(Weibull; mean = 8.0, sd = 3.0)
     trial = @benchmark native($d) samples = 200 evals = 10
 
-    # Measured ~2.4-2.7us with zero allocations; an upper bound rather
-    # than parity with an analytic pair (~0.2us), which would be flaky.
-    # Generous enough to absorb CI jitter while still catching a
-    # regression to, say, an unbounded bisection.
+    # About 0.3 us, with a bound loose enough for a busy machine.
     @test minimum(trial).time < 200_000.0 # ns
     @test trial.allocs == 0
 end
@@ -429,4 +385,16 @@ end
     obs = [4.2, 7.1, 9.8, 12.4, 6.0]
 
     @test loglikelihood(d, obs) ≈ sum(x -> logpdf(d, x), obs)
+end
+
+@testitem "Weibull(mean, sd): the starting guess is close to the root" begin
+    using Distributions
+    using ReparameterisedDistributions: _weibull_root
+    for shape in exp.(range(log(0.0126), log(4990.0); length = 500))
+        w = Weibull(big(shape), big(1.0))
+        moments = Float64.((mean(w), std(w)))
+        @test _weibull_root(moments) ≈ log(shape) atol = 1.5e-4
+        d = reparameterise(Weibull; mean = moments[1], sd = moments[2])
+        @test native(d).α ≈ shape rtol = 1.0e-8
+    end
 end

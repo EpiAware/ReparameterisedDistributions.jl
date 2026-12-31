@@ -21,12 +21,12 @@
 # ### What might I need to know before starting
 #
 # This tutorial builds on the [Getting started](@ref getting-started) overview.
-# It uses Turing.jl for the fit, with CairoMakie and AlgebraOfGraphics for the
-# figures.
+# It also needs Distributions and Turing for the fit, and CairoMakie,
+# AlgebraOfGraphics and DataFramesMeta for the figures.
 
 # ## Packages used
 #
-# CairoMakie and AlgebraOfGraphics are used for plotting only.
+# CairoMakie, AlgebraOfGraphics and DataFramesMeta are used for plotting only.
 
 using ReparameterisedDistributions, Distributions
 using Turing, Random
@@ -108,13 +108,15 @@ y = rand(truth, 300)
 end
 
 # `check_args = false` turns off the construction-time validity check.
-# `reparameterise`'s own docs recommend this whenever the call sits on
-# the right of a `~`: a step-size search can probe values far from the
-# posterior before warmup has calibrated a sane step, and the closed-form
-# conversion is not guaranteed to stay well-behaved that far out. Leaving
-# the check on risks a construction-time exception raised mid-gradient,
-# which crashes the sampler outright rather than reporting a poor density
-# for that point.
+# The docs for `reparameterise` recommend this whenever the call sits on
+# the right of a `~`.
+# A step-size search can probe values far from the posterior before
+# warmup has calibrated a sane step.
+# The closed-form conversion is not guaranteed to stay well-behaved that
+# far out.
+# Leaving the check on risks a construction-time exception raised
+# mid-gradient, which crashes the sampler outright rather than reporting
+# a poor density for that point.
 
 @model function moment_model(y)
     delay_mean ~ mean_prior
