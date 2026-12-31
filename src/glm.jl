@@ -34,7 +34,7 @@ link and `Bernoulli` with the logit link are fast. They follow Stan's
 - `X`: the covariates, one row per observation; a sparse matrix works too.
 - `beta`: the coefficients, one per column of `X`.
 
-# Keyword arguments
+# Keyword Arguments
 - `link`: `log`, `identity` or `logit`; the usual link by default for the four
   fast families, and required for any other.
 - `intercept`: `0` by default.

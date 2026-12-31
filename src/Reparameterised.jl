@@ -72,12 +72,14 @@ ignored. The keywords can be in any order.
 
 # Arguments
 - `dist_or_type`: the native family to wrap, as a type or an instance.
+
+# Keyword Arguments
 - `check_args`: whether to reject invalid parameters at construction, `true` by
   default. Turn it off for a sampler that can propose invalid parameters.
   `logpdf`, `logcdf`, `logccdf` and `loglikelihood` are then `-Inf`, and `pdf`,
   `cdf` and `ccdf` are `0`. Everything else, such as `mean`, `quantile` and
   `rand`, raises an error.
-- `alt_params`: the alternative parameters, as keywords.
+- `alt_params`: the alternative parameters.
 
 A parameter can be an array, such as a vector of means. The result is then an
 array of distributions, one for each element, that share the parameters given as
@@ -168,6 +170,8 @@ would not.
 # Arguments
 - `d`: the distribution to rescale.
 - `factor`: the multiplicative factor applied to `parameter`.
+
+# Keyword Arguments
 - `parameter`: the registered name to scale. Defaults to `:mean`.
 - `check_args`: forwarded to the rebuilt wrapper; see [`reparameterise`](@ref).
 

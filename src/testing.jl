@@ -36,6 +36,8 @@ it with `using Test`. Calling it without `Test` loaded raises.
 - `names`: the alternative parameter names, as a tuple of `Symbol`s, in the
   order they are registered under.
 - `vals`: valid alternative parameter values, in `names` order.
+
+# Keyword Arguments
 - `invalid`: alternative parameter tuples that must be rejected. Empty by
   default, but passing at least one is what checks that the family's guard
   actually guards.
