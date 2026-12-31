@@ -17,6 +17,7 @@ SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 [weakdeps]
 ChainRulesCore = "d360d2e6-b24c-11e9-a2a3-2a2ae2dbcce4"
 ComposedDistributions = "2f642b71-32a9-4f47-97c4-6deb7517f7a7"
+ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
@@ -25,17 +26,20 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 [extensions]
 ReparameterisedDistributionsChainRulesCoreExt = "ChainRulesCore"
 ReparameterisedDistributionsComposedDistributionsExt = "ComposedDistributions"
+ReparameterisedDistributionsConvolvedDistributionsExt = "ConvolvedDistributions"
 ReparameterisedDistributionsEnzymeExt = "Enzyme"
 ReparameterisedDistributionsMooncakeExt = "Mooncake"
 ReparameterisedDistributionsReverseDiffExt = "ReverseDiff"
 ReparameterisedDistributionsTestExt = "Test"
 
 [sources]
-EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+ConvolvedDistributions = {rev = "b184422548ab297b10e870efeff03758abbc2678", url = "https://github.com/EpiAware/ConvolvedDistributions.jl"}
+EpiAwareADTools = {rev = "66c3b0de5ec63b90c1ba1037ac3c21cbec02dc8e", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
 
 [compat]
 ChainRulesCore = "1"
 ComposedDistributions = "0.2"
+ConvolvedDistributions = "0.5"
 Distributions = "0.25.130"
 DocStringExtensions = "0.9, 0.10"
 Enzyme = "0.13"
@@ -49,6 +53,9 @@ Roots = "3"
 SpecialFunctions = "2"
 Test = "1"
 julia = "1.12"
+
+[extras]
+ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 
 [workspace]
 projects = ["test"]
