@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 440" role="img" aria-label="ReparameterisedDistributions.jl logo">
+  <title>ReparameterisedDistributions.jl logo</title>
+  <desc>A violet density curve above two parameter axes showing a mapping from standard parameters theta to reparameterised parameters phi inside a slate hexagon.</desc>
+  <polygon points="200,30 364.5,125 364.5,315 200,410 35.5,315 35.5,125" fill="none" stroke="#71809a" stroke-width="3" stroke-linejoin="round" opacity="0.7"/>
+
+  <!-- The Distribution Curve -->
+  <path d="M 110,205 C 140,205 160,115 200,115 C 240,115 260,205 290,205" fill="none" stroke="#8b5cf6" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Mapping Vectors (Showing the transformation) -->
+  <path d="M 160,238 C 148,258 140,258 128,278" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="4 4" stroke-linecap="round"/>
+  <path d="M 240,238 C 252,258 260,258 272,278" fill="none" stroke="#94a3b8" stroke-width="2.5" stroke-dasharray="4 4" stroke-linecap="round"/>
+
+  <!-- Axis 1: Standard Parameter Space (Theta) -->
+  <line x1="92" y1="238" x2="306" y2="238" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="160" cy="238" r="6" fill="#0ea5e9"/>
+  <circle cx="240" cy="238" r="6" fill="#0ea5e9"/>
+  <text x="318" y="244" font-family="serif" font-style="italic" font-size="18" font-weight="600" fill="#71809a">θ</text>
+
+  <!-- Axis 2: Reparameterised Space (Phi) - Non-linear / Stretched -->
+  <line x1="92" y1="278" x2="306" y2="278" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="128" cy="278" r="6" fill="#f43f5e"/>
+  <circle cx="272" cy="278" r="6" fill="#f43f5e"/>
+  <text x="318" y="284" font-family="serif" font-style="italic" font-size="18" font-weight="600" fill="#71809a">φ</text>
+
+  <text x="200" y="335" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="600" fill="#71809a" text-anchor="middle">Reparameterised</text>
+  <text x="200" y="360" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="400" fill="#8090a6" text-anchor="middle">Distributions.jl</text>
+</svg>
